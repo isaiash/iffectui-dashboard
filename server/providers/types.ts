@@ -1,0 +1,56 @@
+import type { AgentSpec, CrewPlan, ProviderId } from '../domain/types';
+
+export type ModelInfo = { id: string; label: string; contextLimit: number; /** USD per million tokens */ price?: { input: number; output: number } };
+
+export type ProviderStatus = { configured: boolean; detail: string; env: { name: string; set: boolean }[] };
+
+export type PlanInput = {
+  prompt: string;
+  model: string;
+  /** Providers the plan may assign agents to, with their models. */
+  available: { id: ProviderId; models: string[]; defaultModel: string }[];
+  signal: AbortSignal;
+};
+
+export type RunInput = {
+  agent: AgentSpec;
+  /** The user's original request. */
+  prompt: string;
+  /** Results of the agents this one depends on (for the lead: every agent). */
+  inputs: { name: string; role: string; result: string }[];
+  /** Notes the user sent to this agent. */
+  notes: string[];
+  isLead: boolean;
+  attempt: number;
+  signal: AbortSignal;
+};
+
+export type AgentChunk =
+  | { type: 'text'; text: string }
+  | { type: 'activity'; text: string }
+  | { type: 'tool'; text: string }
+  | { type: 'usage'; inputTokens: number; outputTokens: number };
+
+/**
+ * The seam every model vendor plugs into. Add a provider by implementing this
+ * interface and registering it in `registry.ts`; nothing else changes.
+ */
+export interface AgentProvider {
+  id: ProviderId;
+  label: string;
+  description: string;
+  models: ModelInfo[];
+  defaultModel: string;
+  status(): ProviderStatus;
+  /** Turns a request into a proposed crew. */
+  plan(input: PlanInput): Promise<CrewPlan>;
+  /** Runs one agent and streams what it does. Must stop when `signal` aborts. */
+  run(input: RunInput): AsyncIterable<AgentChunk>;
+}
+
+export class ProviderNotConfiguredError extends Error {
+  constructor(provider: string, hint: string) {
+    super(`${provider} is not configured: ${hint}`);
+    this.name = 'ProviderNotConfiguredError';
+  }
+}

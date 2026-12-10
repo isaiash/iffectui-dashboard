@@ -1,0 +1,41 @@
+/* agents-dashboard: the iffectUI tokens (styles.css) plus motion and prose. */
+@import "../agents-ui/styles.css";
+@source "./";
+
+@keyframes dash-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+.dash-pulse { animation: dash-pulse 1.6s ease-in-out infinite; }
+
+@keyframes dash-shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+.dash-skeleton {
+  background: linear-gradient(90deg, var(--muted) 0%, color-mix(in srgb, var(--muted) 40%, var(--card)) 50%, var(--muted) 100%);
+  background-size: 200% 100%;
+  animation: dash-shimmer 1.4s var(--ease-aui) infinite;
+}
+.dash-shine {
+  background: linear-gradient(90deg, currentColor 0%, currentColor 40%, color-mix(in srgb, currentColor 35%, transparent) 50%, currentColor 60%, currentColor 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: dash-shimmer 2.2s linear infinite;
+}
+
+@keyframes dash-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+.dash-in { animation: dash-in 240ms var(--ease-aui) both; }
+@keyframes dash-toast { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+.dash-toast { animation: dash-toast 220ms var(--ease-aui) both; }
+
+.dash-md { font-size: 13px; line-height: 1.55; color: var(--foreground); overflow-wrap: anywhere; }
+.dash-md > * + * { margin-top: .6em; }
+.dash-md h1, .dash-md h2, .dash-md h3 { font-weight: 600; letter-spacing: -0.01em; }
+.dash-md h1 { font-size: 16px; } .dash-md h2 { font-size: 14px; } .dash-md h3 { font-size: 13px; }
+.dash-md ul { list-style: disc; padding-left: 1.25em; } .dash-md ol { list-style: decimal; padding-left: 1.25em; }
+.dash-md li + li { margin-top: .2em; }
+.dash-md a { text-decoration: underline; text-underline-offset: 2px; }
+.dash-md code { font-family: var(--font-mono); font-size: 12px; background: var(--muted); border-radius: 4px; padding: 1px 4px; }
+.dash-md pre { background: var(--muted); border-radius: 8px; padding: 10px 12px; overflow-x: auto; }
+.dash-md pre code { background: none; padding: 0; }
+.dash-md table { border-collapse: collapse; font-size: 12px; }
+.dash-md th, .dash-md td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
+.dash-md blockquote { border-left: 2px solid var(--border); padding-left: 10px; color: var(--subtle-foreground); }
+.dash-md em { color: var(--muted-foreground); }
