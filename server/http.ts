@@ -53,6 +53,23 @@ export async function createServer(app: DashboardApp, opts: { staticDir?: string
     if (req.query.refresh === '1') await app.providers.refresh();
     return app.queries.ask('ListProviders');
   });
+  server.get<{ Querystring: { sessionId?: string; refresh?: string } }>('/api/connections', async (req) => {
+    if (req.query.refresh === '1') await app.checkConnections({ sessionId: req.query.sessionId || undefined });
+    return app.queries.ask('ListConnections', { sessionId: req.query.sessionId || undefined });
+  });
+  // Re-runs one connection's health check (a status read, not a state change: nothing is appended).
+  server.post<{ Params: { id: string }; Body: { sessionId?: string } }>('/api/connections/:id/check', async (req) => {
+    await app.checkConnections({ id: req.params.id as never, sessionId: req.body?.sessionId });
+    return app.queries.ask<{ id: string }[]>('ListConnections', { sessionId: req.body?.sessionId }).find((c) => c.id === req.params.id);
+  });
+  server.get<{ Querystring: { sessionId?: string } }>('/api/pull-requests', async (req) => app.queries.ask('ListPullRequests', { sessionId: req.query.sessionId || undefined }));
+  server.get<{ Params: { id: string } }>('/api/pull-requests/:id', async (req) => {
+    const pr = app.queries.ask('GetPullRequest', { prId: req.params.id });
+    if (!pr) throw new DomainError(`Pull request ${req.params.id} not found`, 'not_found');
+    return pr;
+  });
+  // Asks GitHub for the state of open pull requests; changes come back as events.
+  server.post('/api/pull-requests/refresh', async () => ({ checked: await app.refreshPullRequests() }));
   server.get('/api/health', async () => ({ ok: true, position: app.store.position }));
 
   /* ---- live updates: Server-Sent Events of every appended event */

@@ -61,12 +61,14 @@ export class CodexProvider implements AgentProvider {
 
   private workdir() { return process.env.CODEX_WORKDIR ?? process.cwd(); }
 
-  private thread(model: string) {
+  /** Read-only by default; in a job's own working copy of a repository it may write there. */
+  private thread(model: string, opts: { workspace?: string; extraDirs?: string[] } = {}) {
     if (!this.cached.configured) throw new ProviderNotConfiguredError('Codex', 'run `codex login` and sign in with ChatGPT');
     const override = process.env.CODEX_CLI_PATH;
     // No apiKey: the CLI uses the ChatGPT login stored by `codex login`.
     return new Codex({ env: subscriptionEnv(), ...(override ? { codexPathOverride: override } : {}) }).startThread({
-      model, sandboxMode: 'read-only', approvalPolicy: 'never', workingDirectory: this.workdir(), skipGitRepoCheck: true,
+      model, sandboxMode: opts.workspace ? 'workspace-write' : 'read-only', approvalPolicy: 'never', workingDirectory: opts.workspace ?? this.workdir(), skipGitRepoCheck: true,
+      ...(opts.extraDirs?.length ? { additionalDirectories: opts.extraDirs } : {}),
     });
   }
 
@@ -76,7 +78,7 @@ export class CodexProvider implements AgentProvider {
   }
 
   async *run(input: RunInput): AsyncIterable<AgentChunk> {
-    const { events } = await this.thread(input.agent.model).runStreamed(agentPrompt(input), { signal: input.signal });
+    const { events } = await this.thread(input.agent.model, { workspace: input.workspace?.path, extraDirs: input.skillsDir ? [input.skillsDir] : [] }).runStreamed(agentPrompt(input), { signal: input.signal });
     const seen = new Map<string, number>();
     const textOf = (item: ThreadItem) => (item.type === 'agent_message' ? item.text : '');
     for await (const event of events) {

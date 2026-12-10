@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { AgentSpec, CrewPlan, ProviderId } from '../domain/types';
 import type { AgentChunk, AgentProvider, PlanInput, RunInput } from './types';
 
@@ -94,5 +96,20 @@ export class MockProvider implements AgentProvider {
   defaultModel = 'mock-fast';
   status() { return { configured: true, detail: 'Always available. Needs no account.', checks: [] }; }
   async plan(input: PlanInput) { await sleep(700, input.signal); return heuristicPlan(input, 'mock'); }
-  run(input: RunInput) { return simulateRun(input); }
+  run(input: RunInput) { return simulateWithFiles(input); }
+}
+
+/**
+ * Simulated output; with a working copy, each agent also leaves a file behind
+ * so the pull request flow can be tried end to end without a subscription.
+ */
+export async function* simulateWithFiles(input: RunInput, label?: string): AsyncIterable<AgentChunk> {
+  let text = '';
+  for await (const c of simulateRun(input, label)) { if (c.type === 'text') text += c.text; yield c; }
+  if (input.workspace) {
+    const dir = join(input.workspace.path, '.agents');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, `${input.agent.id}.md`), `# ${input.agent.name}\n\n${text.trim()}\n`, 'utf8');
+    yield { type: 'tool', text: `Write: .agents/${input.agent.id}.md` };
+  }
 }

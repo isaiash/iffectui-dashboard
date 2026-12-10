@@ -11,12 +11,12 @@ export function subscriptionEnv(extra: Record<string, string> = {}) {
 }
 
 /** Runs a command and returns its output; never throws. */
-export function exec(cmd: string, args: string[], opts: { timeoutMs?: number; env?: Record<string, string> } = {}) {
+export function exec(cmd: string, args: string[], opts: { timeoutMs?: number; env?: Record<string, string>; cwd?: string } = {}) {
   return new Promise<{ code: number | null; stdout: string; stderr: string; error?: string }>((resolve) => {
     let stdout = '', stderr = '';
     let child;
     try {
-      child = spawn(cmd, args, { env: opts.env ?? subscriptionEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+      child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env ?? subscriptionEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (err: any) { resolve({ code: null, stdout, stderr, error: err.message }); return; }
     const timer = setTimeout(() => child.kill('SIGTERM'), opts.timeoutMs ?? 15_000);
     child.stdout.on('data', (d) => { stdout += d; });

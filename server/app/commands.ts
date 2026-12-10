@@ -7,7 +7,8 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { CommandBus, DomainError, EventStore, type CommandHandler, type StoredEvent } from '../cqrs/core';
-import { evolve, emptySession, hasLiveWork, requireActive, requireAgent, requireProposal, requireRun, requireSession, validatePlan, type SessionState } from '../domain/session';
+import { evolve, emptySession, hasLiveWork, requireActive, requireAgent, requireProposal, requirePullRequest, requireRun, requireSession, validatePlan, type SessionState } from '../domain/session';
+import { CONNECTION_IDS, effectiveConnections, evolveSettings, defaultSettings, MEMORY_IDS, missingFields, REPO, SETTINGS_STREAM, specOf, validateConfig, type ConnectionId, type EffectiveConnections, type GlobalSettings, type SessionOverride } from '../domain/connections';
 import type { CrewPlan, DomainEvent, EventPayloads, EventType, OutputKind, ProviderId } from '../domain/types';
 import type { ProviderRegistry } from '../providers/registry';
 
@@ -15,6 +16,24 @@ const ev = <K extends EventType>(type: K, payload: EventPayloads[K]) => ({ type,
 const id = z.string().min(1).max(80);
 const provider = z.enum(['claude', 'codex', 'mock']);
 const sessionId = { sessionId: id };
+const connectionId = z.enum(CONNECTION_IDS as [ConnectionId, ...ConnectionId[]]);
+const configShape = z.record(z.string(), z.string().max(500));
+
+/** Caches the global connection settings and keeps them current from the store. */
+export class SettingsRepository {
+  private cache?: { version: number; state: GlobalSettings };
+  constructor(private store: EventStore) {}
+  load() {
+    const version = this.store.streamVersion(SETTINGS_STREAM);
+    if (this.cache?.version !== version) {
+      const state = this.store.readStream(SETTINGS_STREAM).reduce((s, e) => evolveSettings(s, e as unknown as DomainEvent), defaultSettings());
+      this.cache = { version, state };
+    }
+    return this.cache;
+  }
+  /** The settings that apply to one session: the defaults merged with its overrides. */
+  effective(s: Pick<SessionState, 'overrides'>): EffectiveConnections { return effectiveConnections(this.load().state, s.overrides); }
+}
 
 /** Caches aggregate state per session and keeps it current from the store. */
 export class SessionRepository {
@@ -42,9 +61,12 @@ export const PUBLIC_COMMANDS = new Set([
   'CreateSession', 'RenameSession', 'ArchiveSession', 'RestoreSession', 'ChangePlanner',
   'RequestCrew', 'UpdateProposedAgent', 'RemoveProposedAgent', 'RejectProposal', 'ConfirmCrew',
   'StopAgent', 'RetryAgent', 'MessageAgent', 'StopRun', 'ResumeRun',
+  'SetConnectionEnabled', 'ConfigureConnection',
+  'OverrideSessionConnection', 'ResetSessionConnection', 'SetSessionRepository', 'SetAutoPr',
+  'SyncWorkspace', 'ApprovePullRequest', 'DiscardPullRequest', 'MergePullRequest',
 ]);
 
-export function registerCommands(bus: CommandBus, store: EventStore, providers: ProviderRegistry) {
+export function registerCommands(bus: CommandBus, store: EventStore, providers: ProviderRegistry, settings = new SettingsRepository(store)) {
   const repo = new SessionRepository(store);
 
   /** Wraps a decider: load → decide → append with optimistic concurrency. */
@@ -62,9 +84,15 @@ export function registerCommands(bus: CommandBus, store: EventStore, providers: 
     });
   };
 
-  const checkModel = (p: ProviderId, model: string) => {
+  const checkModel = (p: ProviderId, model: string, eff?: EffectiveConnections) => {
     if (!providers.has(p)) throw new DomainError(`Unknown provider ${p}`, 'invalid_payload');
     if (!providers.get(p).models.some((m) => m.id === model)) throw new DomainError(`${providers.get(p).label} has no model ${model}`, 'invalid_payload');
+    if (eff && p !== 'mock' && !eff[p as ConnectionId]?.enabled) throw new DomainError(`${providers.get(p).label} is turned off${eff[p as ConnectionId]?.source === 'session' ? ' for this session' : ''}. Turn it on in Connections.`, 'invalid_state');
+  };
+  /** The provider's default model: the one chosen in Connections, else the provider's own. */
+  const defaultModel = (p: ProviderId, eff: EffectiveConnections) => {
+    const chosen = p !== 'mock' ? eff[p as ConnectionId]?.config.defaultModel : '';
+    return chosen && providers.get(p).models.some((m) => m.id === chosen) ? chosen : providers.get(p).defaultModel;
   };
 
   /* ---------------------------------------------------------------- sessions */
@@ -73,10 +101,11 @@ export function registerCommands(bus: CommandBus, store: EventStore, providers: 
   bus.register<z.infer<typeof create>>('CreateSession', (p, ctx) => {
     const sid = p.sessionId ?? `s_${randomUUID().slice(0, 8)}`;
     if (store.streamVersion(sid)) throw new DomainError(`Session ${sid} already exists`, 'conflict');
-    const usable = providers.usable();
+    const eff = settings.effective({ overrides: {} });
+    const usable = providers.usable((x) => eff[x as ConnectionId]?.enabled ?? true);
     const pp = p.plannerProvider ?? (usable.find((x) => x.id === 'claude') ?? usable[0]).id;
-    const model = p.plannerModel ?? providers.get(pp).defaultModel;
-    checkModel(pp, model);
+    const model = p.plannerModel ?? defaultModel(pp, eff);
+    checkModel(pp, model, eff);
     const count = new Set(store.readAll().filter((e) => e.type === 'SessionCreated').map((e) => e.streamId)).size;
     return store.append(sid, 0, [ev('SessionCreated', { sessionId: sid, name: p.name ?? `Session ${count + 1}`, plannerProvider: pp, plannerModel: model })], ctx.meta);
   }, (i) => create.parse(i ?? {}));
@@ -94,7 +123,7 @@ export function registerCommands(bus: CommandBus, store: EventStore, providers: 
   onSession('RestoreSession', {}, (s) => (requireSession(s).status === 'archived' ? [ev('SessionRestored', { sessionId: s.id })] : []));
   onSession('ChangePlanner', { plannerProvider: provider, plannerModel: z.string() }, (s, p) => {
     requireActive(s);
-    checkModel(p.plannerProvider, p.plannerModel);
+    checkModel(p.plannerProvider, p.plannerModel, settings.effective(s));
     return [ev('SessionPlannerChanged', { sessionId: s.id, plannerProvider: p.plannerProvider, plannerModel: p.plannerModel })];
   });
 
@@ -118,8 +147,9 @@ export function registerCommands(bus: CommandBus, store: EventStore, providers: 
     const agent = [pr.plan!.lead, ...pr.plan!.agents].find((a) => a.id === p.agentId);
     if (!agent) throw new DomainError(`Agent ${p.agentId} is not in this proposal`, 'not_found');
     const next = { ...agent, ...p.changes };
-    if (p.changes.provider && !p.changes.model) next.model = providers.get(p.changes.provider).defaultModel;
-    checkModel(next.provider, next.model);
+    const eff = settings.effective(s);
+    if (p.changes.provider && !p.changes.model) next.model = defaultModel(p.changes.provider, eff);
+    checkModel(next.provider, next.model, eff);
     const changes = { ...p.changes, ...(next.model !== agent.model ? { model: next.model } : {}) };
     return [ev('ProposedAgentUpdated', { sessionId: s.id, proposalId: pr.id, agentId: agent.id, changes })];
   });
@@ -144,10 +174,15 @@ export function registerCommands(bus: CommandBus, store: EventStore, providers: 
     if (hasLiveWork(s)) throw new DomainError('Another crew is still running in this session.', 'busy');
     const plan: CrewPlan = structuredClone(pr.plan!);
     validatePlan(plan);
+    const eff = settings.effective(s);
+    for (const a of [plan.lead, ...plan.agents]) {
+      if (a.provider !== 'mock' && !eff[a.provider as ConnectionId]?.enabled) throw new DomainError(`${a.name} uses ${providers.get(a.provider).label}, which is turned off for this session. Pick another provider or turn it on in Connections.`, 'invalid_state');
+    }
+    if (s.repo && !eff.github.enabled) throw new DomainError(`This session works on ${s.repo.fullName}, but GitHub is turned off. Turn it on in Connections or remove the repository.`, 'invalid_state');
     const runId = `r_${randomUUID().slice(0, 8)}`;
     return [
       ev('CrewConfirmed', { sessionId: s.id, proposalId: pr.id, runId, plan }),
-      ev('RunStarted', { sessionId: s.id, runId, proposalId: pr.id, prompt: pr.prompt, plan }),
+      ev('RunStarted', { sessionId: s.id, runId, proposalId: pr.id, prompt: pr.prompt, plan, ...(s.repo ? { repo: { ...s.repo }, autoPr: s.autoPr } : {}) }),
     ];
   });
 
@@ -180,6 +215,8 @@ export function registerCommands(bus: CommandBus, store: EventStore, providers: 
     if (r.status === 'done' || r.status === 'running') throw new DomainError(`This run is ${r.status}.`, 'invalid_state');
     if (s.activeRun !== r.id) throw new DomainError('Only the latest run can be resumed.', 'invalid_state');
     const out: { type: string; payload: unknown }[] = [ev('RunResumed', { sessionId: s.id, runId: r.id })];
+    // Before work starts again, bring the working copy up to date with the base branch (or prepare it again).
+    if (r.workspace && !r.workspace.syncing && r.workspace.status !== 'preparing') out.push(ev('WorkspaceSyncRequested', { sessionId: s.id, runId: r.id }));
     for (const a of r.agents.values()) if (a.status === 'failed' || a.status === 'stopped') out.push(ev('AgentRetryRequested', { sessionId: s.id, runId: r.id, agentId: a.spec.id, attempt: a.attempt + 1 }));
     return out;
   });
@@ -239,5 +276,184 @@ export function registerCommands(bus: CommandBus, store: EventStore, providers: 
   onSession('CompleteRun', { ...run, result: z.string() }, (s, p) =>
     requireRun(s, p.runId).status === 'running' ? [ev('RunCompleted', { sessionId: s.id, runId: p.runId, result: p.result })] : []);
 
+  registerConnectionCommands();
+  registerWorkspaceCommands();
   return repo;
+
+  /* ---------------------------------------------------------------- connections: global defaults */
+
+  function registerConnectionCommands() {
+    const onSettings = <S extends z.ZodRawShape>(type: string, shape: S, decide: (g: GlobalSettings, p: z.infer<z.ZodObject<S>>) => { type: string; payload: unknown }[]) => {
+      const schema = z.object(shape);
+      bus.register<z.infer<typeof schema>>(type, (p, ctx) => {
+        const { version, state } = settings.load();
+        return store.append(SETTINGS_STREAM, version, decide(state, p), ctx.meta);
+      }, (input) => parse(schema, input));
+    };
+
+    onSettings('SetConnectionEnabled', { connectionId, enabled: z.boolean() }, (g, p) => {
+      const current = g[p.connectionId];
+      if (current.enabled === p.enabled) return [];
+      if (!p.enabled) return [ev('ConnectionDisabled', { connectionId: p.connectionId })];
+      const missing = missingFields(p.connectionId, current.config);
+      if (missing.length) throw new DomainError(`Fill in ${missing.join(', ')} before turning ${specOf(p.connectionId).label} on.`, 'invalid_state');
+      const out: { type: string; payload: unknown }[] = [];
+      // Long-term memory is one choice: switching one backend on switches the others off.
+      if (MEMORY_IDS.includes(p.connectionId)) for (const m of MEMORY_IDS) if (m !== p.connectionId && g[m].enabled) out.push(ev('ConnectionDisabled', { connectionId: m }));
+      out.push(ev('ConnectionEnabled', { connectionId: p.connectionId }));
+      return out;
+    });
+
+    onSettings('ConfigureConnection', { connectionId, config: configShape }, (g, p) => {
+      const current = g[p.connectionId];
+      const clean = validateConfig(p.connectionId, p.config, { merged: current.config, partial: !current.enabled });
+      if (clean.defaultModel) checkModel(p.connectionId as ProviderId, clean.defaultModel);
+      const config = { ...current.config, ...clean };
+      if (JSON.stringify(config) === JSON.stringify(current.config)) return [];
+      return [ev('ConnectionConfigured', { connectionId: p.connectionId, config })];
+    });
+
+    /* ---------------------------------------------------------------- connections: per-session overrides */
+
+    onSession('OverrideSessionConnection', { connectionId, enabled: z.boolean().nullable().optional(), config: configShape.optional() }, (s, p) => {
+      requireActive(s);
+      const prev = s.overrides[p.connectionId] ?? {};
+      const config = { ...(prev.config ?? {}), ...validateConfig(p.connectionId, p.config ?? {}, { partial: true }) };
+      for (const k of Object.keys(config)) if (config[k] === '') delete config[k];
+      if (config.defaultModel) checkModel(p.connectionId as ProviderId, config.defaultModel);
+      const override: SessionOverride = {};
+      const enabled = p.enabled === null ? undefined : p.enabled ?? prev.enabled;
+      if (enabled !== undefined) override.enabled = enabled;
+      if (Object.keys(config).length) override.config = config;
+      const eff = settings.effective({ overrides: { ...s.overrides, [p.connectionId]: override } })[p.connectionId];
+      if (eff.enabled) {
+        const missing = missingFields(p.connectionId, eff.config);
+        if (missing.length) throw new DomainError(`Fill in ${missing.join(', ')} before turning ${specOf(p.connectionId).label} on.`, 'invalid_state');
+      }
+      if (JSON.stringify(override) === JSON.stringify(s.overrides[p.connectionId] ?? {})) return [];
+      const out: { type: string; payload: unknown }[] = [];
+      if (MEMORY_IDS.includes(p.connectionId) && override.enabled) {
+        for (const m of MEMORY_IDS) if (m !== p.connectionId && s.overrides[m]?.enabled) out.push(ev('SessionConnectionOverridden', { sessionId: s.id, connectionId: m, override: { ...s.overrides[m], enabled: false } }));
+      }
+      out.push(Object.keys(override).length
+        ? ev('SessionConnectionOverridden', { sessionId: s.id, connectionId: p.connectionId, override })
+        : ev('SessionConnectionReset', { sessionId: s.id, connectionId: p.connectionId }));
+      return out;
+    });
+
+    onSession('ResetSessionConnection', { connectionId }, (s, p) => {
+      requireSession(s);
+      return s.overrides[p.connectionId] ? [ev('SessionConnectionReset', { sessionId: s.id, connectionId: p.connectionId })] : [];
+    });
+
+    onSession('SetSessionRepository', { repo: z.string().trim().max(140).nullable(), baseBranch: z.string().trim().max(200).optional() }, (s, p) => {
+      requireActive(s);
+      if (!p.repo) return s.repo ? [ev('SessionRepositoryChanged', { sessionId: s.id })] : [];
+      const fullName = p.repo.replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, '');
+      if (!REPO.test(fullName)) throw new DomainError('The repository must look like owner/name.', 'invalid_payload');
+      const eff = settings.effective(s);
+      const baseBranch = validateConfig('github', { defaultBase: p.baseBranch || eff.github.config.defaultBase || 'main' }, { partial: true }).defaultBase;
+      if (s.repo?.fullName === fullName && s.repo.baseBranch === baseBranch) return [];
+      return [ev('SessionRepositoryChanged', { sessionId: s.id, repo: { fullName, baseBranch } })];
+    });
+
+    onSession('SetAutoPr', { autoPr: z.boolean() }, (s, p) => {
+      requireActive(s);
+      return s.autoPr === p.autoPr ? [] : [ev('SessionAutoPrChanged', { sessionId: s.id, autoPr: p.autoPr })];
+    });
+  }
+
+  /* ---------------------------------------------------------------- working copies and pull requests */
+
+  function registerWorkspaceCommands() {
+    const ref = { runId: id };
+    const workspaceOf = (s: SessionState, runId: string) => {
+      const w = requireRun(s, runId).workspace;
+      if (!w) throw new DomainError('This run does not work on a repository.', 'invalid_state');
+      return w;
+    };
+
+    onSession('SyncWorkspace', ref, (s, p) => {
+      const w = workspaceOf(s, p.runId);
+      if (w.status === 'preparing' || w.syncing) throw new DomainError('The working copy is already being updated.', 'busy');
+      return [ev('WorkspaceSyncRequested', { sessionId: s.id, runId: p.runId })];
+    });
+
+    onSession('ApprovePullRequest', { prId: id }, (s, p) => {
+      const pr = requirePullRequest(s, p.prId);
+      if (pr.status !== 'review' && pr.status !== 'failed') throw new DomainError(`This pull request is ${pr.status}.`, 'invalid_state');
+      return [ev('PullRequestApproved', { sessionId: s.id, prId: pr.id, auto: false })];
+    });
+
+    onSession('DiscardPullRequest', { prId: id }, (s, p) => {
+      const pr = requirePullRequest(s, p.prId);
+      if (pr.status !== 'review' && pr.status !== 'failed') throw new DomainError(`This pull request is ${pr.status}; only proposed ones can be discarded.`, 'invalid_state');
+      return [ev('PullRequestDiscarded', { sessionId: s.id, prId: pr.id })];
+    });
+
+    onSession('MergePullRequest', { prId: id, method: z.enum(['squash', 'merge', 'rebase']).default('squash') }, (s, p) => {
+      const pr = requirePullRequest(s, p.prId);
+      if (pr.status !== 'open') throw new DomainError(`This pull request is ${pr.status}; only open ones can be merged.`, 'invalid_state');
+      return [ev('PullRequestMergeRequested', { sessionId: s.id, prId: pr.id, method: p.method })];
+    });
+
+    /* internal: the git workflow and memory process managers report back */
+
+    onSession('RecordWorkspaceReady', { ...ref, path: z.string(), branch: z.string(), baseSha: z.string() }, (s, p) => {
+      const w = workspaceOf(s, p.runId);
+      return w.status === 'preparing' ? [ev('WorkspacePrepared', { sessionId: s.id, runId: p.runId, repo: w.repo, path: p.path, branch: p.branch, baseSha: p.baseSha })] : [];
+    });
+    onSession('RecordWorkspaceSynced', { ...ref, baseSha: z.string(), headSha: z.string(), conflict: z.boolean().optional() }, (s, p) => {
+      workspaceOf(s, p.runId);
+      return [ev('WorkspaceSynced', { sessionId: s.id, runId: p.runId, baseSha: p.baseSha, headSha: p.headSha, ...(p.conflict ? { conflict: true } : {}) })];
+    });
+    onSession('RecordWorkspaceFailed', { ...ref, error: z.string() }, (s, p) => {
+      const w = workspaceOf(s, p.runId);
+      const r = requireRun(s, p.runId);
+      const out: { type: string; payload: unknown }[] = [ev('WorkspaceFailed', { sessionId: s.id, runId: p.runId, error: p.error })];
+      if (w.status === 'preparing' && r.status === 'running') out.push(ev('RunNeedsAttention', { sessionId: s.id, runId: p.runId, reason: `Could not prepare the working copy of ${w.repo.fullName}: ${p.error}. Fix it, then resume the run.` }));
+      return out;
+    });
+    onSession('RecordNoChanges', ref, (s, p) => (requireRun(s, p.runId).changes ? [] : [ev('WorkspaceUnchanged', { sessionId: s.id, runId: p.runId })]));
+    onSession('ProposePullRequest', {
+      ...ref, title: z.string().min(1).max(256), body: z.string().max(60_000), commitSha: z.string(), diff: z.string(), conflict: z.boolean().optional(),
+      files: z.array(z.object({ path: z.string(), additions: z.number(), deletions: z.number() })),
+    }, (s, p) => {
+      const r = requireRun(s, p.runId);
+      const w = workspaceOf(s, p.runId);
+      if (r.changes || !w.branch) return [];
+      const prId = `pr_${randomUUID().slice(0, 8)}`;
+      const out: { type: string; payload: unknown }[] = [ev('PullRequestProposed', {
+        sessionId: s.id, runId: r.id, prId, repo: w.repo, branch: w.branch, title: p.title, body: p.body, commitSha: p.commitSha, files: p.files, diff: p.diff, ...(p.conflict ? { conflict: true } : {}),
+      })];
+      // Automatic PRs: no review step, the pull request is opened right away.
+      if (r.autoPr) out.push(ev('PullRequestApproved', { sessionId: s.id, prId, auto: true }));
+      return out;
+    });
+    onSession('RecordPullRequestOpened', { prId: id, number: z.number().int(), url: z.string() }, (s, p) =>
+      requirePullRequest(s, p.prId).status === 'opening' ? [ev('PullRequestOpened', { sessionId: s.id, prId: p.prId, number: p.number, url: p.url })] : []);
+    onSession('RecordPullRequestFailed', { prId: id, error: z.string(), stage: z.enum(['open', 'merge']) }, (s, p) => {
+      const pr = requirePullRequest(s, p.prId);
+      const expected = p.stage === 'open' ? 'opening' : 'merging';
+      return pr.status === expected ? [ev('PullRequestFailed', { sessionId: s.id, prId: p.prId, error: p.error, stage: p.stage })] : [];
+    });
+    onSession('RecordPullRequestState', { prId: id, state: z.enum(['open', 'closed', 'merged']), reviewDecision: z.string().optional(), checks: z.string().optional() }, (s, p) => {
+      const pr = requirePullRequest(s, p.prId);
+      if (pr.number === undefined) return [];
+      const same = (pr.status === p.state || (pr.status === 'merging' && p.state === 'open')) && pr.reviewDecision === p.reviewDecision && pr.checks === p.checks;
+      return same ? [] : [ev('PullRequestStateChanged', { sessionId: s.id, prId: p.prId, state: p.state, reviewDecision: p.reviewDecision, checks: p.checks })];
+    });
+    onSession('RecordMemory', { ...ref, backend: connectionId, ref: z.string().optional(), error: z.string().optional() }, (s, p) => {
+      requireRun(s, p.runId);
+      return p.error
+        ? [ev('MemoryRetainFailed', { sessionId: s.id, runId: p.runId, backend: p.backend, error: p.error })]
+        : [ev('MemoryRetained', { sessionId: s.id, runId: p.runId, backend: p.backend, ref: p.ref ?? '' })];
+    });
+  }
+}
+
+function parse<T>(schema: z.ZodType<T>, input: unknown): T {
+  const r = schema.safeParse(input ?? {});
+  if (!r.success) throw new DomainError(r.error.issues.map((i) => `${i.path.join('.') || 'payload'}: ${i.message}`).join('; '), 'invalid_payload');
+  return r.data;
 }

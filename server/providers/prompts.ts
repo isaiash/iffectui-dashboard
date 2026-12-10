@@ -61,6 +61,12 @@ export function agentPrompt(input: RunInput) {
   ];
   if (input.inputs.length) parts.push('Results from other agents:\n' + input.inputs.map((r) => `## ${r.name} (${r.role})\n${r.result}`).join('\n\n'));
   if (input.notes.length) parts.push('Notes from the user:\n' + input.notes.map((n) => `- ${n}`).join('\n'));
+  if (input.workspace) {
+    const w = input.workspace;
+    parts.push(`You are working in a local copy of the GitHub repository ${w.repo} at ${w.path}, on branch ${w.branch} (up to date with ${w.baseBranch}). Make your changes as files in that folder. Do not push, and do not open pull requests: the dashboard commits the crew's changes and opens the pull request.`);
+  }
+  if (input.skillsDir) parts.push(`Shared skills (instructions, templates and scripts) are in ${input.skillsDir}. Read the ones that fit your task and follow them.`);
+  if (input.memories?.length) parts.push('From long-term memory (earlier runs), in case it helps:\n' + input.memories.map((m) => `- ${m.replace(/\s+/g, ' ').slice(0, 600)}`).join('\n'));
   return parts.join('\n\n');
 }
 

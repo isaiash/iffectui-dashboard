@@ -13,6 +13,8 @@ const MODELS: ModelInfo[] = [
 const cli = () => process.env.CLAUDE_CLI_PATH ?? 'claude';
 /** Read-only tools for agents: they research and write, they do not change files. */
 const AGENT_TOOLS = 'Read,Grep,Glob,WebSearch,WebFetch';
+/** In a job's own working copy of a repository, agents may also edit files and run commands. */
+const WORKSPACE_TOOLS = 'Read,Grep,Glob,Edit,Write,Bash,WebSearch,WebFetch';
 
 /**
  * Claude through the Claude Code CLI you are signed in to (`claude auth login`
@@ -64,8 +66,8 @@ export class ClaudeProvider implements AgentProvider {
     return ['-p', '--output-format', 'stream-json', '--verbose', '--model', model, '--no-session-persistence', '--permission-mode', 'dontAsk', ...extra];
   }
 
-  private spawn(args: string[], input: string, signal: AbortSignal) {
-    return jsonLines(cli(), args, { input, signal, cwd: process.env.CLAUDE_WORKDIR ?? process.cwd(), env: subscriptionEnv() });
+  private spawn(args: string[], input: string, signal: AbortSignal, cwd?: string) {
+    return jsonLines(cli(), args, { input, signal, cwd: cwd ?? process.env.CLAUDE_WORKDIR ?? process.cwd(), env: subscriptionEnv() });
   }
 
   async plan(input: PlanInput): Promise<CrewPlan> {
@@ -78,10 +80,12 @@ export class ClaudeProvider implements AgentProvider {
   }
 
   async *run(input: RunInput): AsyncIterable<AgentChunk> {
-    const args = this.args(input.agent.model, ['--include-partial-messages', '--tools', AGENT_TOOLS, '--allowedTools', AGENT_TOOLS]);
+    const tools = input.workspace ? WORKSPACE_TOOLS : AGENT_TOOLS;
+    const dirs = input.skillsDir ? ['--add-dir', input.skillsDir] : [];
+    const args = this.args(input.agent.model, ['--include-partial-messages', '--tools', tools, '--allowedTools', tools, ...dirs]);
     yield { type: 'activity', text: 'Thinking' };
     let streamed = false;
-    for await (const msg of this.spawn(args, agentPrompt(input), input.signal)) {
+    for await (const msg of this.spawn(args, agentPrompt(input), input.signal, input.workspace?.path)) {
       if (msg.type === 'stream_event') {
         const ev = msg.event;
         if (ev?.type === 'content_block_delta' && ev.delta?.type === 'text_delta') { streamed = true; yield { type: 'text', text: ev.delta.text }; }

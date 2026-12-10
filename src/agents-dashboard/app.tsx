@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '@fontsource-variable/inter';
 import './dashboard.css';
-import { ActivityIcon, CheckIcon, ChevronsUpDownIcon, MoonIcon, PlusIcon, ScrollTextIcon, ServerCogIcon, SunIcon, TerminalIcon, UsersIcon, LayersIcon } from 'lucide-react';
+import { ActivityIcon, CheckIcon, ChevronsUpDownIcon, FolderGit2Icon, GitPullRequestIcon, MoonIcon, PlugIcon, PlusIcon, ScrollTextIcon, SunIcon, TerminalIcon, UsersIcon, LayersIcon } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
 import { TooltipProvider } from '../components/ui/tooltip';
@@ -12,16 +12,18 @@ import { PhasePill, Toaster, useToast } from './common';
 import { CrewTab } from './tabs/crew';
 import { ExecutionTab } from './tabs/execution';
 import { SessionsTab } from './tabs/sessions';
-import { ProvidersTab } from './tabs/providers';
+import { ConnectionsTab } from './tabs/connections';
+import { PullRequestsTab } from './tabs/pull-requests';
 import { EventsTab } from './tabs/events';
 
-type Tab = 'crew' | 'execution' | 'sessions' | 'providers' | 'events';
-const TABS: Tab[] = ['crew', 'execution', 'sessions', 'providers', 'events'];
+type Tab = 'crew' | 'execution' | 'sessions' | 'pulls' | 'connections' | 'events';
+const TABS: Tab[] = ['crew', 'execution', 'sessions', 'pulls', 'connections', 'events'];
 type Theme = 'light' | 'dark';
 
 function readUrl() {
   const q = new URLSearchParams(location.search);
-  const tab = q.get('tab') as Tab | null;
+  // "providers" was the old name of the Connections tab.
+  const tab = (q.get('tab') === 'providers' ? 'connections' : q.get('tab')) as Tab | null;
   return { session: q.get('session') ?? localStorage.getItem('agents-dashboard.session') ?? undefined, tab: tab && TABS.includes(tab) ? tab : 'crew', agent: q.get('agent') ?? undefined };
 }
 
@@ -54,7 +56,7 @@ function Dashboard() {
   // Sign-in status is checked on the server; re-read it now and then, and after Check sign-in.
   const [providerTick, setProviderTick] = useState(0);
   useEffect(() => { const t = setInterval(() => setProviderTick((n) => n + 1), 30_000); return () => clearInterval(t); }, []);
-  const providers = useQuery<ProviderView[]>(`/api/providers?t=${providerTick}`, () => false);
+  const providers = useQuery<ProviderView[]>(`/api/providers?t=${providerTick}`, (e) => e.streamId === 'settings');
   const detail = useQuery<SessionDetail>(sessionId ? `/api/sessions/${sessionId}` : null, (e: EventView) => e.streamId === sessionId, 100);
   const list = sessions.data ?? [];
 
@@ -96,6 +98,7 @@ function Dashboard() {
   const session = detail.data && detail.data.id === sessionId ? detail.data : undefined;
   const connected = useConnected();
   const needs = list.filter((s) => s.status === 'active' && s.needsYou > 0).length;
+  const inReview = list.reduce((n, s) => n + (s.prsInReview ?? 0), 0);
 
   return (
     <div className="aui min-h-screen bg-background text-foreground" data-theme={theme}>
@@ -125,12 +128,14 @@ function Dashboard() {
               <TabsTrigger value="crew" className="gap-1.5 px-3 text-[13px]"><UsersIcon className="size-3.5" />Crew{session?.phase === 'proposed' && <Badge tone="warn">1</Badge>}</TabsTrigger>
               <TabsTrigger value="execution" className="gap-1.5 px-3 text-[13px]"><TerminalIcon className="size-3.5" />Execution{session && session.running > 0 && <Badge tone="run">{session.running}</Badge>}</TabsTrigger>
               <TabsTrigger value="sessions" className="gap-1.5 px-3 text-[13px]"><LayersIcon className="size-3.5" />Sessions<Badge tone={needs ? 'warn' : 'rest'}>{list.filter((s) => s.status === 'active').length}</Badge></TabsTrigger>
-              <TabsTrigger value="providers" className="gap-1.5 px-3 text-[13px]"><ServerCogIcon className="size-3.5" />Providers</TabsTrigger>
+              <TabsTrigger value="pulls" className="gap-1.5 px-3 text-[13px]"><GitPullRequestIcon className="size-3.5" />Pull requests{inReview > 0 && <Badge tone="warn">{inReview}</Badge>}</TabsTrigger>
+              <TabsTrigger value="connections" className="gap-1.5 px-3 text-[13px]"><PlugIcon className="size-3.5" />Connections</TabsTrigger>
               <TabsTrigger value="events" className="gap-1.5 px-3 text-[13px]"><ScrollTextIcon className="size-3.5" />Event log</TabsTrigger>
             </TabsList>
-            {session && tab !== 'sessions' && tab !== 'providers' && (
+            {session && tab !== 'sessions' && tab !== 'connections' && (
               <div className="flex min-w-0 items-center gap-2 text-[12px] text-muted-foreground">
                 <ActivityIcon className="size-3.5" /><span className="truncate">{session.name}</span><PhasePill phase={session.phase} />
+                {session.repo && <button type="button" onClick={() => setTab('connections')} className="flex items-center gap-1 rounded-[5px] bg-muted px-1.5 py-0.5 hover:text-foreground" title="Repository for this session"><FolderGit2Icon className="size-3" />{session.repo.fullName}</button>}
               </div>
             )}
           </div>
@@ -144,7 +149,8 @@ function Dashboard() {
           <TabsContent value="sessions">
             <SessionsTab sessions={list} current={sessionId} providers={providers.data} onOpen={(id) => { switchSession(id); setTab('crew'); }} onCreate={(n) => void createSession(n)} />
           </TabsContent>
-          <TabsContent value="providers"><ProvidersTab providers={providers.data} session={session} onRefresh={async () => { await fetch('/api/providers?refresh=1'); setProviderTick((n) => n + 1); }} /></TabsContent>
+          <TabsContent value="pulls"><PullRequestsTab session={session} onOpenConnections={() => setTab('connections')} /></TabsContent>
+          <TabsContent value="connections"><ConnectionsTab session={session} providers={providers.data} onRefreshProviders={async () => { await fetch('/api/providers?refresh=1'); setProviderTick((n) => n + 1); }} /></TabsContent>
           <TabsContent value="events"><EventsTab sessionId={sessionId} /></TabsContent>
         </Tabs>
       </main>
