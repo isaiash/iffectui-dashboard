@@ -1,7 +1,7 @@
 import type { ProviderId } from '../domain/types';
 import { ClaudeProvider } from './claude';
 import { CodexProvider } from './codex';
-import { heuristicPlan, MockProvider, simulateRun } from './mock';
+import { heuristicPlan, MockProvider, simulateWithFiles } from './mock';
 import type { AgentProvider, PlanInput, RunInput } from './types';
 
 /**
@@ -29,7 +29,7 @@ function withSimulation(p: AgentProvider): AgentProvider {
       await new Promise((r) => setTimeout(r, 700));
       return heuristicPlan(input, p.id);
     },
-    run(input: RunInput) { return simulate() ? simulateRun(input, `Simulated ${p.label}`) : p.run(input); },
+    run(input: RunInput) { return simulate() ? simulateWithFiles(input, `Simulated ${p.label}`) : p.run(input); },
   };
 }
 
@@ -43,8 +43,13 @@ export class ProviderRegistry {
   }
   has(id: string): id is ProviderId { return this.providers.has(id as ProviderId); }
   list() { return [...this.providers.values()]; }
-  /** Providers that can take work right now (configured or simulated). */
-  usable() { return this.list().filter((p) => p.status().configured || simulationEnabled()); }
+  /**
+   * Providers that can take work right now (configured or simulated). `enabled`
+   * says which ones the settings switched on; the mock is never switched off.
+   */
+  usable(enabled: (id: ProviderId) => boolean = () => true) {
+    return this.list().filter((p) => (p.id === 'mock' || enabled(p.id)) && (p.status().configured || simulationEnabled()));
+  }
   isSimulated(id: ProviderId) { return !this.get(id).status().configured && simulationEnabled() && id !== 'mock'; }
   modelInfo(provider: ProviderId, model: string) { return this.get(provider).models.find((m) => m.id === model); }
   /** Re-checks every CLI's sign-in (they are slow, so this runs in the background). */

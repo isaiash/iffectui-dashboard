@@ -14,7 +14,8 @@ import type { SessionState } from '../domain/session';
 import type { AgentSpec, EventPayloads } from '../domain/types';
 import type { ProviderRegistry } from '../providers/registry';
 import type { AgentChunk } from '../providers/types';
-import type { SessionRepository } from './commands';
+import type { SessionRepository, SettingsRepository } from './commands';
+import type { RunResources } from './run-resources';
 
 const FLUSH_MS = 150;
 const system = { actor: 'system' as const };
@@ -23,7 +24,8 @@ export class Orchestrator {
   private controllers = new Map<string, AbortController>();
   private pending = new Set<string>();
 
-  constructor(private store: EventStore, private bus: CommandBus, private repo: SessionRepository, private providers: ProviderRegistry) {}
+  constructor(private store: EventStore, private bus: CommandBus, private repo: SessionRepository, private providers: ProviderRegistry,
+    private settings?: SettingsRepository, private resources?: RunResources) {}
 
   start() {
     this.recover();
@@ -45,6 +47,7 @@ export class Orchestrator {
       case 'CrewRequested': void this.plan(p as EventPayloads['CrewRequested']); break;
       case 'AgentStopped': this.controllers.get(this.key(p.runId, p.agentId))?.abort(); this.schedule(p.sessionId, p.runId); break;
       case 'RunStarted': case 'RunResumed': case 'AgentCompleted': case 'AgentFailed': case 'AgentRetryRequested':
+      case 'WorkspacePrepared': case 'WorkspaceSynced': case 'WorkspaceFailed':
         this.schedule(p.sessionId, p.runId); break;
     }
   }
@@ -64,7 +67,11 @@ export class Orchestrator {
     const timer = setTimeout(() => controller.abort(), 5 * 60_000);
     try {
       const planner = this.providers.get(p.plannerProvider);
-      const available = this.providers.usable().map((x) => ({ id: x.id, models: x.models.map((m) => m.id), defaultModel: x.defaultModel }))
+      const eff = this.settings?.effective(this.repo.load(p.sessionId).state);
+      const available = this.providers.usable((id) => eff?.[id as 'claude' | 'codex']?.enabled ?? true).map((x) => {
+        const chosen = eff?.[x.id as 'claude' | 'codex']?.config.defaultModel;
+        return { id: x.id, models: x.models.map((m) => m.id), defaultModel: chosen && x.models.some((m) => m.id === chosen) ? chosen : x.defaultModel };
+      })
         // Real providers first; the mock only joins when nothing else is usable or it plans itself.
         .filter((x, _, all) => x.id !== 'mock' || p.plannerProvider === 'mock' || all.length === 1);
       const plan = await planner.plan({ prompt: p.prompt, model: p.plannerModel, available, signal: controller.signal });
@@ -80,6 +87,8 @@ export class Orchestrator {
     const { state } = this.repo.load(sessionId);
     const run = state.runs.get(runId);
     if (!run || run.status !== 'running') return;
+    // Agents on a repository wait for their working copy to be ready and up to date.
+    if (run.workspace && (run.workspace.status !== 'ready' || run.workspace.syncing)) return;
     const agents = [...run.agents.values()];
     const lead = run.agents.get(run.lead)!;
     const specialists = agents.filter((a) => a.spec.id !== run.lead);
@@ -136,9 +145,13 @@ export class Orchestrator {
       const { state } = this.repo.load(sessionId);
       const provider = this.providers.get(spec.provider);
       if (this.providers.isSimulated(spec.provider)) buffer.push({ kind: 'note', text: `${provider.label} is not signed in to a subscription, so this agent is simulated.` });
+      const extra = this.resources ? await this.resources.forAgent(sessionId, runId) : { notes: [] };
+      if (extra.workspace) buffer.push({ kind: 'note', text: `Working copy: ${extra.workspace.path} (${extra.workspace.branch})` });
+      for (const n of extra.notes) buffer.push({ kind: 'note', text: n });
       const stream = provider.run({
         agent: spec, prompt: state.runs.get(runId)!.prompt, inputs: this.inputsFor(state, runId, spec, isLead),
         notes: this.notesFor(sessionId, runId, spec.id), isLead, attempt, signal: controller.signal,
+        workspace: extra.workspace, skillsDir: extra.skillsDir, memories: extra.memories,
       });
       for await (const chunk of stream as AsyncIterable<AgentChunk>) {
         if (controller.signal.aborted) break;

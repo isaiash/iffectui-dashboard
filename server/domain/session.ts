@@ -6,11 +6,14 @@
  * events to append. Neither touches I/O.
  */
 import { DomainError, type StoredEvent } from '../cqrs/core';
-import type { AgentSpec, AgentStatus, CrewPlan, DomainEvent, ProposalStatus, ProviderId, RunStatus, SessionStatus } from './types';
+import type { ConnectionId, SessionOverride } from './connections';
+import type { AgentSpec, AgentStatus, CrewPlan, DomainEvent, ProposalStatus, ProviderId, PullRequestStatus, RunStatus, SessionRepo, SessionStatus, WorkspaceStatus } from './types';
 
 type ProposalState = { id: string; status: ProposalStatus; prompt: string; plan?: CrewPlan };
 type RunAgentState = { spec: AgentSpec; status: AgentStatus; attempt: number; result?: string };
-type RunState = { id: string; status: RunStatus; prompt: string; lead: string; agents: Map<string, RunAgentState> };
+export type WorkspaceState = { status: WorkspaceStatus; repo: SessionRepo; path?: string; branch?: string; syncing?: boolean };
+type RunState = { id: string; status: RunStatus; prompt: string; lead: string; agents: Map<string, RunAgentState>; workspace?: WorkspaceState; autoPr: boolean; result?: string; changes?: 'none' | 'proposed' };
+export type PullRequestState = { id: string; runId: string; status: PullRequestStatus; repo: SessionRepo; branch: string; title: string; body: string; number?: number; url?: string; reviewDecision?: string; checks?: string };
 
 export type SessionState = {
   exists: boolean;
@@ -22,10 +25,15 @@ export type SessionState = {
   proposals: Map<string, ProposalState>;
   runs: Map<string, RunState>;
   activeRun?: string;
+  overrides: Partial<Record<ConnectionId, SessionOverride>>;
+  repo?: SessionRepo;
+  autoPr: boolean;
+  prs: Map<string, PullRequestState>;
 };
 
 export const emptySession = (id: string): SessionState => ({
   exists: false, id, name: '', status: 'active', plannerProvider: 'mock', plannerModel: '', proposals: new Map(), runs: new Map(),
+  overrides: {}, autoPr: false, prs: new Map(),
 });
 
 export function evolve(s: SessionState, e: DomainEvent): SessionState {
@@ -68,7 +76,8 @@ export function evolve(s: SessionState, e: DomainEvent): SessionState {
       const plan = structuredClone(e.payload.plan);
       const agents = new Map<string, RunAgentState>();
       for (const spec of [plan.lead, ...plan.agents]) agents.set(spec.id, { spec, status: 'pending', attempt: 0 });
-      s.runs.set(e.payload.runId, { id: e.payload.runId, status: 'running', prompt: e.payload.prompt, lead: plan.lead.id, agents });
+      const workspace = e.payload.repo ? { status: 'preparing' as const, repo: e.payload.repo } : undefined;
+      s.runs.set(e.payload.runId, { id: e.payload.runId, status: 'running', prompt: e.payload.prompt, lead: plan.lead.id, agents, workspace, autoPr: Boolean(e.payload.autoPr) });
       return { ...s, activeRun: e.payload.runId };
     }
     case 'AgentStarted': { const a = agentOf(s, e.payload.runId, e.payload.agentId); if (a) { a.status = 'running'; a.attempt = e.payload.attempt; } return s; }
@@ -79,7 +88,40 @@ export function evolve(s: SessionState, e: DomainEvent): SessionState {
     case 'RunNeedsAttention': { const r = s.runs.get(e.payload.runId); if (r) r.status = 'needs_attention'; return s; }
     case 'RunResumed': { const r = s.runs.get(e.payload.runId); if (r) r.status = 'running'; return s; }
     case 'RunStopped': { const r = s.runs.get(e.payload.runId); if (r) r.status = 'stopped'; return s; }
-    case 'RunCompleted': { const r = s.runs.get(e.payload.runId); if (r) r.status = 'done'; return s; }
+    case 'RunCompleted': { const r = s.runs.get(e.payload.runId); if (r) { r.status = 'done'; r.result = e.payload.result; } return s; }
+
+    case 'SessionConnectionOverridden': return { ...s, overrides: { ...s.overrides, [e.payload.connectionId]: e.payload.override } };
+    case 'SessionConnectionReset': { const o = { ...s.overrides }; delete o[e.payload.connectionId]; return { ...s, overrides: o }; }
+    case 'SessionRepositoryChanged': return { ...s, repo: e.payload.repo };
+    case 'SessionAutoPrChanged': return { ...s, autoPr: e.payload.autoPr };
+
+    case 'WorkspacePrepared': { const w = s.runs.get(e.payload.runId)?.workspace; if (w) Object.assign(w, { status: 'ready', path: e.payload.path, branch: e.payload.branch, syncing: false }); return s; }
+    case 'WorkspaceSyncRequested': {
+      const w = s.runs.get(e.payload.runId)?.workspace;
+      if (w) { if (w.status === 'failed') w.status = 'preparing'; else w.syncing = true; }
+      return s;
+    }
+    case 'WorkspaceSynced': { const w = s.runs.get(e.payload.runId)?.workspace; if (w) w.syncing = false; return s; }
+    case 'WorkspaceFailed': { const w = s.runs.get(e.payload.runId)?.workspace; if (w) Object.assign(w, { status: w.path ? w.status : 'failed', syncing: false }); return s; }
+    case 'WorkspaceUnchanged': { const r = s.runs.get(e.payload.runId); if (r) r.changes = 'none'; return s; }
+
+    case 'PullRequestProposed': {
+      const r = s.runs.get(e.payload.runId); if (r) r.changes = 'proposed';
+      s.prs.set(e.payload.prId, { id: e.payload.prId, runId: e.payload.runId, status: 'review', repo: e.payload.repo, branch: e.payload.branch, title: e.payload.title, body: e.payload.body });
+      return s;
+    }
+    case 'PullRequestApproved': { const p = s.prs.get(e.payload.prId); if (p) p.status = 'opening'; return s; }
+    case 'PullRequestDiscarded': { const p = s.prs.get(e.payload.prId); if (p) p.status = 'discarded'; return s; }
+    case 'PullRequestOpened': { const p = s.prs.get(e.payload.prId); if (p) Object.assign(p, { status: 'open', number: e.payload.number, url: e.payload.url }); return s; }
+    case 'PullRequestFailed': { const p = s.prs.get(e.payload.prId); if (p) p.status = e.payload.stage === 'merge' ? 'open' : 'failed'; return s; }
+    case 'PullRequestMergeRequested': { const p = s.prs.get(e.payload.prId); if (p) p.status = 'merging'; return s; }
+    case 'PullRequestStateChanged': {
+      const p = s.prs.get(e.payload.prId);
+      // A merge in flight stays "merging" until GitHub reports it merged or closed.
+      if (p && !(p.status === 'merging' && e.payload.state === 'open')) p.status = e.payload.state;
+      if (p) Object.assign(p, { reviewDecision: e.payload.reviewDecision, checks: e.payload.checks });
+      return s;
+    }
     default: return s;
   }
 }
@@ -116,6 +158,11 @@ export function requireAgent(s: SessionState, runId: string, agentId: string) {
   const a = requireRun(s, runId).agents.get(agentId);
   if (!a) throw new DomainError(`Agent ${agentId} not found in run ${runId}`, 'not_found');
   return a;
+}
+export function requirePullRequest(s: SessionState, prId: string) {
+  const p = s.prs.get(prId);
+  if (!p) throw new DomainError(`Pull request ${prId} not found`, 'not_found');
+  return p;
 }
 export function hasLiveWork(s: SessionState) {
   const busyProposal = [...s.proposals.values()].some((p) => p.status === 'planning');

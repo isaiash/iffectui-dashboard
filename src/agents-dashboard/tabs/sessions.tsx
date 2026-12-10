@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArchiveIcon, ArchiveRestoreIcon, PencilIcon, PlusIcon } from 'lucide-react';
+import { ArchiveIcon, ArchiveRestoreIcon, FolderGit2Icon, GitPullRequestIcon, PencilIcon, PlusIcon } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { cn } from '../../lib/utils';
@@ -54,10 +54,12 @@ function SessionCard({ s, current, providers, onOpen }: { s: SessionSummary; cur
         <span>{s.agentCount ? `${s.agentCount} agents` : 'No crew'}</span>
         {s.running > 0 && <span className="text-info">{s.running} working</span>}
         <span>{s.runCount} run{s.runCount === 1 ? '' : 's'}</span>
+        {s.prsInReview > 0 && <span className="flex items-center gap-1 text-[color-mix(in_srgb,var(--warning)_75%,var(--foreground))]"><GitPullRequestIcon className="size-3" />{s.prsInReview} to review</span>}
         <span className="ml-auto">{fmtAgo(s.updatedAt)}</span>
       </div>
       <div className="relative flex items-center gap-1 border-t pt-2 text-[11px] text-muted-foreground">
         <ProviderMark provider={s.plannerProvider} className="size-3" />Planner: {modelLabel(providers, { provider: s.plannerProvider, model: s.plannerModel })}
+        {s.repo && <span className="ml-2 flex min-w-0 items-center gap-1 truncate" title={`Works on ${s.repo.fullName}`}><FolderGit2Icon className="size-3 shrink-0" />{s.repo.fullName}</span>}
         <span className="ml-auto flex gap-0.5">
           <Button size="icon-xs" variant="ghost" aria-label={`Rename ${s.name}`} onClick={() => { setName(s.name); setEditing(true); }}><PencilIcon /></Button>
           {s.status === 'active'

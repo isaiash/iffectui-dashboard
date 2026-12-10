@@ -9,7 +9,7 @@ import type { AgentRunView, ProposalView, RunView, SessionDetail, SessionPhase, 
 const MAX_OUTPUT_ENTRIES = 600;
 const MAX_TEXT = 200_000;
 
-type Doc = { summary: SessionSummary; proposals: Map<string, ProposalView>; runs: Map<string, RunView>; currentProposal?: string; activeRun?: string };
+type Doc = { summary: SessionSummary; proposals: Map<string, ProposalView>; runs: Map<string, RunView>; currentProposal?: string; activeRun?: string; prs: Map<string, string> };
 
 export class SessionsProjection implements Projection {
   name = 'sessions';
@@ -42,8 +42,8 @@ export class SessionsProjection implements Projection {
     const at = stored.at;
     if (e.type === 'SessionCreated') {
       this.docs.set(stored.streamId, {
-        summary: { id: stored.streamId, name: e.payload.name, status: 'active', phase: 'empty', createdAt: at, updatedAt: at, plannerProvider: e.payload.plannerProvider, plannerModel: e.payload.plannerModel, agentCount: 0, running: 0, needsYou: 0, runCount: 0, cost: 0, version: stored.version },
-        proposals: new Map(), runs: new Map(),
+        summary: { id: stored.streamId, name: e.payload.name, status: 'active', phase: 'empty', createdAt: at, updatedAt: at, plannerProvider: e.payload.plannerProvider, plannerModel: e.payload.plannerModel, agentCount: 0, running: 0, needsYou: 0, runCount: 0, cost: 0, version: stored.version, autoPr: false, overrides: {}, prsInReview: 0 },
+        proposals: new Map(), runs: new Map(), prs: new Map(),
       });
       this.emit(stored);
       return;
@@ -91,6 +91,7 @@ export class SessionsProjection implements Projection {
         d.runs.set(e.payload.runId, {
           id: e.payload.runId, proposalId: e.payload.proposalId, status: 'running', prompt: e.payload.prompt, startedAt: at, lead: plan.lead.id,
           agents: [plan.lead, ...plan.agents].map(view), totals: { inputTokens: 0, outputTokens: 0, cost: 0 },
+          workspace: e.payload.repo ? { status: 'preparing', repo: e.payload.repo, syncing: false } : undefined,
         });
         for (const a of d.runs.get(e.payload.runId)!.agents) if (a.spec.dependsOn.length) a.activity = `Waiting for ${a.spec.dependsOn.length} input${a.spec.dependsOn.length > 1 ? 's' : ''}`;
         d.runs.get(e.payload.runId)!.agents[0].activity = 'Waiting for the crew';
@@ -146,6 +147,25 @@ export class SessionsProjection implements Projection {
       case 'RunResumed': { const r = d.runs.get(e.payload.runId); if (r) Object.assign(r, { status: 'running', attention: undefined, endedAt: undefined }); break; }
       case 'RunStopped': { const r = d.runs.get(e.payload.runId); if (r) Object.assign(r, { status: 'stopped', endedAt: at, attention: undefined }); break; }
       case 'RunCompleted': { const r = d.runs.get(e.payload.runId); if (r) Object.assign(r, { status: 'done', endedAt: at, result: e.payload.result }); break; }
+
+      case 'SessionConnectionOverridden': s.overrides = { ...s.overrides, [e.payload.connectionId]: e.payload.override }; break;
+      case 'SessionConnectionReset': { const o = { ...s.overrides }; delete o[e.payload.connectionId]; s.overrides = o; break; }
+      case 'SessionRepositoryChanged': s.repo = e.payload.repo; break;
+      case 'SessionAutoPrChanged': s.autoPr = e.payload.autoPr; break;
+
+      case 'WorkspacePrepared': { const w = d.runs.get(e.payload.runId)?.workspace; if (w) Object.assign(w, { status: 'ready', path: e.payload.path, branch: e.payload.branch, baseSha: e.payload.baseSha, headSha: e.payload.baseSha, syncedAt: at, syncing: false, error: undefined, conflict: undefined }); break; }
+      case 'WorkspaceSyncRequested': { const w = d.runs.get(e.payload.runId)?.workspace; if (w) { if (w.status === 'failed') Object.assign(w, { status: 'preparing', error: undefined }); else w.syncing = true; } break; }
+      case 'WorkspaceSynced': { const w = d.runs.get(e.payload.runId)?.workspace; if (w) Object.assign(w, { baseSha: e.payload.baseSha, headSha: e.payload.headSha, syncedAt: at, syncing: false, conflict: e.payload.conflict, error: undefined }); break; }
+      case 'WorkspaceFailed': { const w = d.runs.get(e.payload.runId)?.workspace; if (w) Object.assign(w, { status: w.path ? w.status : 'failed', syncing: false, error: e.payload.error }); break; }
+      case 'WorkspaceUnchanged': { const r = d.runs.get(e.payload.runId); if (r) r.changes = 'none'; break; }
+      case 'PullRequestProposed': { const r = d.runs.get(e.payload.runId); if (r) Object.assign(r, { changes: 'proposed', prId: e.payload.prId }); d.prs.set(e.payload.prId, 'review'); break; }
+      case 'PullRequestApproved': d.prs.set(e.payload.prId, 'opening'); break;
+      case 'PullRequestDiscarded': d.prs.set(e.payload.prId, 'discarded'); break;
+      case 'PullRequestOpened': d.prs.set(e.payload.prId, 'open'); break;
+      case 'PullRequestFailed': d.prs.set(e.payload.prId, e.payload.stage === 'merge' ? 'open' : 'failed'); break;
+      case 'PullRequestStateChanged': d.prs.set(e.payload.prId, e.payload.state); break;
+      case 'MemoryRetained': { const r = d.runs.get(e.payload.runId); if (r) r.memory = { backend: e.payload.backend, ref: e.payload.ref }; break; }
+      case 'MemoryRetainFailed': { const r = d.runs.get(e.payload.runId); if (r) r.memory = { backend: e.payload.backend, error: e.payload.error }; break; }
     }
     this.summarise(d);
     this.emit(stored);
@@ -166,7 +186,8 @@ export class SessionsProjection implements Projection {
     s.phase = phase;
     s.agentCount = run ? run.agents.length : prop?.plan ? prop.plan.agents.length + 1 : 0;
     s.running = run ? run.agents.filter((a) => a.status === 'running').length : 0;
-    s.needsYou = (phase === 'proposed' ? 1 : 0) + (run && run.status !== 'done' && run.status !== 'stopped' ? run.agents.filter((a) => a.status === 'failed').length : 0);
+    s.prsInReview = [...d.prs.values()].filter((x) => x === 'review' || x === 'failed').length;
+    s.needsYou = (phase === 'proposed' ? 1 : 0) + (run && run.status !== 'done' && run.status !== 'stopped' ? run.agents.filter((a) => a.status === 'failed').length : 0) + s.prsInReview;
   }
 
   private emit(e: StoredEvent) { for (const l of this.listeners) l(e.streamId, e.version); }
