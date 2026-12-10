@@ -1,36 +1,71 @@
+import { createRequire } from 'node:module';
 import { Codex, type ThreadItem } from '@openai/codex-sdk';
 import type { CrewPlan } from '../domain/types';
+import { exec, subscriptionEnv } from './cli';
 import { agentPrompt, normalisePlan, PLAN_SCHEMA, planPrompt } from './prompts';
-import { ProviderNotConfiguredError, type AgentChunk, type AgentProvider, type ModelInfo, type PlanInput, type RunInput } from './types';
+import { ProviderNotConfiguredError, type AgentChunk, type AgentProvider, type ModelInfo, type PlanInput, type ProviderStatus, type RunInput } from './types';
 
 /** Model ids are passed straight to Codex; override the list with CODEX_MODELS. */
 const MODEL_IDS = (process.env.CODEX_MODELS ?? 'gpt-6.2-sol,gpt-6.2-astra,gpt-6.1-terra').split(',').map((s) => s.trim()).filter(Boolean);
 const MODELS: ModelInfo[] = MODEL_IDS.map((id) => ({ id, label: id, contextLimit: Number(process.env.CODEX_CONTEXT_LIMIT ?? 400_000) }));
 
+/** The Codex CLI: CODEX_CLI_PATH, else the one bundled with @openai/codex-sdk. */
+function codexCommand(): [string, string[]] {
+  if (process.env.CODEX_CLI_PATH) return [process.env.CODEX_CLI_PATH, []];
+  try { return [process.execPath, [createRequire(import.meta.url).resolve('@openai/codex/bin/codex.js')]]; }
+  catch { return ['codex', []]; }
+}
+
 /**
- * OpenAI Codex through `@openai/codex-sdk`, which drives the Codex CLI.
- * Credentials: OPENAI_API_KEY / CODEX_API_KEY, or an existing `codex login`
- * (set CODEX_PROVIDER_ENABLED=1). Agents run read-only in CODEX_WORKDIR.
+ * OpenAI Codex through `@openai/codex-sdk`, signed in with ChatGPT
+ * (`codex login`), so usage counts against your ChatGPT plan. API-key
+ * variables are removed from the CLI's environment. Agents run read-only in
+ * CODEX_WORKDIR.
  */
 export class CodexProvider implements AgentProvider {
   id = 'codex' as const;
   label = 'Codex';
-  description = 'OpenAI Codex agents through the Codex SDK. Runs in a read-only sandbox and streams commands and messages.';
+  description = 'OpenAI Codex through your ChatGPT sign-in (`codex login`). Runs on your ChatGPT plan, read-only; no API key.';
   models = MODELS;
   defaultModel = process.env.CODEX_MODEL ?? MODELS[0]?.id ?? 'gpt-6.2-sol';
+  private cached: ProviderStatus = { configured: false, checking: true, detail: 'Checking your Codex sign-in…', checks: [] };
 
-  status() {
-    const env = ['OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_PROVIDER_ENABLED'].map((name) => ({ name, set: Boolean(process.env[name]) }));
-    const configured = env.some((e) => e.set);
-    return { configured, env, detail: configured ? `Ready. Agents run read-only in ${this.workdir()}.` : 'Set OPENAI_API_KEY (or run `codex login` and set CODEX_PROVIDER_ENABLED=1).' };
+  status() { return this.cached; }
+
+  async refresh() {
+    const [cmd, pre] = codexCommand();
+    const version = await exec(cmd, [...pre, '--version']);
+    if (version.code !== 0) {
+      this.cached = { configured: false, detail: 'The Codex CLI could not start. Reinstall dependencies or set CODEX_CLI_PATH.', checks: [{ label: 'Codex CLI', ok: false, value: 'not found' }] };
+      return this.cached;
+    }
+    const login = await exec(cmd, [...pre, 'login', 'status']);
+    const text = `${login.stdout}\n${login.stderr}`.trim();
+    const signedIn = /logged in/i.test(text) && !/not logged in/i.test(text);
+    const chatgpt = signedIn && /chatgpt/i.test(text);
+    this.cached = {
+      configured: chatgpt,
+      detail: chatgpt
+        ? 'Signed in with ChatGPT. Agents run read-only in ' + this.workdir() + '.'
+        : signedIn
+          ? 'Codex is signed in with an API key, not ChatGPT. Run `codex logout`, then `codex login` and choose "Sign in with ChatGPT".'
+          : 'Not signed in. Run `codex login` and choose "Sign in with ChatGPT".',
+      checks: [
+        { label: 'Codex CLI', ok: true, value: version.stdout.trim().split(/\s+/).at(-1) ?? 'found' },
+        { label: 'Signed in', ok: signedIn, value: signedIn ? (chatgpt ? 'ChatGPT' : 'API key') : 'no' },
+        { label: 'Subscription', ok: chatgpt, value: chatgpt ? 'ChatGPT plan' : 'no' },
+      ],
+    };
+    return this.cached;
   }
 
   private workdir() { return process.env.CODEX_WORKDIR ?? process.cwd(); }
 
   private thread(model: string) {
-    if (!this.status().configured) throw new ProviderNotConfiguredError('Codex', 'set OPENAI_API_KEY');
-    const apiKey = process.env.CODEX_API_KEY ?? process.env.OPENAI_API_KEY;
-    return new Codex(apiKey ? { apiKey } : {}).startThread({
+    if (!this.cached.configured) throw new ProviderNotConfiguredError('Codex', 'run `codex login` and sign in with ChatGPT');
+    const override = process.env.CODEX_CLI_PATH;
+    // No apiKey: the CLI uses the ChatGPT login stored by `codex login`.
+    return new Codex({ env: subscriptionEnv(), ...(override ? { codexPathOverride: override } : {}) }).startThread({
       model, sandboxMode: 'read-only', approvalPolicy: 'never', workingDirectory: this.workdir(), skipGitRepoCheck: true,
     });
   }

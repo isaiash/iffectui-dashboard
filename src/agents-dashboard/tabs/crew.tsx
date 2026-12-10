@@ -9,7 +9,7 @@ import type { ProposalView, ProviderView, RunView, SessionDetail, SessionSummary
 import { AgentStatusPill, Empty, Panel, PanelHeader, PhasePill, ProviderMark, Stat, useCommand, useToast } from '../common';
 import { crewHandoffs, crewTree, modelLabel } from '../crew-model';
 import { ModelSelect } from '../model-select';
-import { fmtCost, fmtDuration, fmtTokens } from '../format';
+import { fmtDuration, fmtTokens } from '../format';
 import { Markdown } from '../markdown';
 
 const EXAMPLES = [
@@ -236,7 +236,6 @@ function LiveCrew({ session, run, sessions, providers, theme, onSwitch, onOpenEx
           <Stat label="Agents" value={`${done}/${run.agents.length} done`} />
           <Stat label="Time" value={fmtDuration(ended - Date.parse(run.startedAt))} />
           <Stat label="Tokens" value={fmtTokens(run.totals.inputTokens + run.totals.outputTokens)} />
-          <Stat label="Cost" value={fmtCost(run.totals.cost)} />
           <div className="flex gap-1.5">
             {(run.status === 'needs_attention' || run.status === 'stopped') && <Button size="sm" variant="secondary" className="h-7 gap-1.5 text-[12px]" onClick={() => void send('ResumeRun', { sessionId: session.id, runId: run.id }, { ok: 'Run resumed' })}><PlayIcon className="size-3.5" />Resume run</Button>}
             {(run.status === 'running' || run.status === 'needs_attention') && <Button size="sm" variant="secondary" className="h-7 gap-1.5 text-[12px]" onClick={() => void send('StopRun', { sessionId: session.id, runId: run.id }, { ok: 'Run stopped' })}><SquareIcon className="size-3" />Stop run</Button>}
@@ -248,7 +247,7 @@ function LiveCrew({ session, run, sessions, providers, theme, onSwitch, onOpenEx
 
       <div className="rounded-[14px] bg-stage p-5 shadow-aui-card">
         <AgentCrew key={theme} root={root} handoffs={handoffs} title={session.name} projects={projects} project={session.id} onProjectChange={onSwitch}
-          onSteer={steer} formatCost={fmtCost} />
+          onSteer={steer} />
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4" aria-label="Agents">

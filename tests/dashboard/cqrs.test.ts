@@ -100,3 +100,35 @@ test('read models are rebuilt from the event log alone', async () => {
   assert.equal(JSON.stringify(second.get(sessionId)), snapshot);
   await second.app.close();
 });
+
+test('provider CLIs never see API keys, so they use the subscription login', async () => {
+  const { subscriptionEnv } = await import('../../server/providers/cli');
+  process.env.ANTHROPIC_API_KEY = 'sk-test';
+  process.env.OPENAI_API_KEY = 'sk-test';
+  const env = subscriptionEnv();
+  assert.equal(env.ANTHROPIC_API_KEY, undefined);
+  assert.equal(env.OPENAI_API_KEY, undefined);
+  assert.ok(env.PATH);
+  delete process.env.ANTHROPIC_API_KEY; delete process.env.OPENAI_API_KEY;
+});
+
+test('the Claude provider drives the signed-in CLI and streams its output', async () => {
+  process.env.CLAUDE_CLI_PATH = new URL('./fixtures/fake-claude.mjs', import.meta.url).pathname;
+  process.env.ANTHROPIC_API_KEY = 'sk-should-not-leak';
+  const { ClaudeProvider } = await import('../../server/providers/claude');
+  const claude = new ClaudeProvider();
+  const status = await claude.refresh();
+  assert.equal(status.configured, true);
+  assert.match(status.detail, /subscription \(max\)/);
+
+  const signal = new AbortController().signal;
+  const plan = await claude.plan({ prompt: 'Write a note', model: 'opus', available: [{ id: 'claude', models: ['opus', 'sonnet', 'haiku'], defaultModel: 'opus' }], signal });
+  assert.deepEqual(plan.agents.map((a) => [a.id, a.model, a.dependsOn]), [['a', 'sonnet', []], ['b', 'haiku', ['a']]]);
+
+  const chunks = [];
+  for await (const c of claude.run({ agent: plan.agents[0], prompt: 'Write a note', inputs: [], notes: [], isLead: false, attempt: 1, signal })) chunks.push(c);
+  assert.equal(chunks.filter((c) => c.type === 'text').map((c) => (c as any).text).join(''), 'Hello from Claude Code.');
+  assert.ok(chunks.some((c) => c.type === 'tool' && c.text === 'Read: README.md'));
+  assert.deepEqual(chunks.at(-1), { type: 'usage', inputTokens: 100, outputTokens: 7 });
+  delete process.env.ANTHROPIC_API_KEY;
+});

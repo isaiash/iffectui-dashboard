@@ -1,8 +1,9 @@
 import type { AgentSpec, CrewPlan, ProviderId } from '../domain/types';
 
-export type ModelInfo = { id: string; label: string; contextLimit: number; /** USD per million tokens */ price?: { input: number; output: number } };
+export type ModelInfo = { id: string; label: string; contextLimit: number };
 
-export type ProviderStatus = { configured: boolean; detail: string; env: { name: string; set: boolean }[] };
+/** What the dashboard knows about a provider's subscription sign-in. */
+export type ProviderStatus = { configured: boolean; checking?: boolean; detail: string; checks: { label: string; ok: boolean; value: string }[] };
 
 export type PlanInput = {
   prompt: string;
@@ -41,7 +42,10 @@ export interface AgentProvider {
   description: string;
   models: ModelInfo[];
   defaultModel: string;
+  /** Last known status, without blocking. */
   status(): ProviderStatus;
+  /** Re-checks the CLI and its sign-in. */
+  refresh?(): Promise<ProviderStatus>;
   /** Turns a request into a proposed crew. */
   plan(input: PlanInput): Promise<CrewPlan>;
   /** Runs one agent and streams what it does. Must stop when `signal` aborts. */

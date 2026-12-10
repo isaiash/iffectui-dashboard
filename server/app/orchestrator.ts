@@ -135,7 +135,7 @@ export class Orchestrator {
     try {
       const { state } = this.repo.load(sessionId);
       const provider = this.providers.get(spec.provider);
-      if (this.providers.isSimulated(spec.provider)) buffer.push({ kind: 'note', text: `${provider.label} has no credentials, so this agent is simulated.` });
+      if (this.providers.isSimulated(spec.provider)) buffer.push({ kind: 'note', text: `${provider.label} is not signed in to a subscription, so this agent is simulated.` });
       const stream = provider.run({
         agent: spec, prompt: state.runs.get(runId)!.prompt, inputs: this.inputsFor(state, runId, spec, isLead),
         notes: this.notesFor(sessionId, runId, spec.id), isLead, attempt, signal: controller.signal,
@@ -143,11 +143,9 @@ export class Orchestrator {
       for await (const chunk of stream as AsyncIterable<AgentChunk>) {
         if (controller.signal.aborted) break;
         if (chunk.type === 'usage') {
-          // Simulated agents cost nothing, so they report no price.
-          const price = this.providers.isSimulated(spec.provider) ? undefined : this.providers.modelInfo(spec.provider, spec.model)?.price;
-          const cost = price ? (chunk.inputTokens * price.input + chunk.outputTokens * price.output) / 1e6 : undefined;
           await flush();
-          await this.send('ReportAgentUsage', { ...ref, inputTokens: chunk.inputTokens, outputTokens: chunk.outputTokens, cost });
+          // Runs use your subscription, so there is no per-token cost to report.
+          await this.send('ReportAgentUsage', { ...ref, inputTokens: chunk.inputTokens, outputTokens: chunk.outputTokens });
         } else {
           if (chunk.type === 'text') result += chunk.text;
           buffer.push({ kind: chunk.type, text: chunk.text });

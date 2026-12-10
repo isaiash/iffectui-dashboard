@@ -7,7 +7,7 @@ import { cn } from '../../lib/utils';
 import type { AgentRunView, ProviderView, RunView, SessionDetail } from '../../../server/projections/views';
 import { AgentStatusPill, Empty, Panel, PanelHeader, PhasePill, ProviderMark, Stat, useCommand } from '../common';
 import { modelLabel } from '../crew-model';
-import { fmtCost, fmtDuration, fmtTime, fmtTokens } from '../format';
+import { fmtDuration, fmtTime, fmtTokens } from '../format';
 import { Markdown } from '../markdown';
 
 export function ExecutionTab({ session, providers, agentId, onAgent }: { session: SessionDetail; providers?: ProviderView[]; agentId?: string; onAgent: (id: string) => void }) {
@@ -60,7 +60,6 @@ function RunHeader({ session, run, runs, onRun }: { session: SessionDetail; run:
         <Stat label="Time" value={fmtDuration((run.endedAt ? Date.parse(run.endedAt) : now) - Date.parse(run.startedAt))} />
         <Stat label="Input" value={fmtTokens(run.totals.inputTokens)} />
         <Stat label="Output" value={fmtTokens(run.totals.outputTokens)} />
-        <Stat label="Cost" value={fmtCost(run.totals.cost)} />
         <div className="flex items-center gap-1.5">
           {runs.length > 1 && (
             <select aria-label="Run" value={run.id} onChange={(e) => onRun(e.target.value)} className="h-7 rounded-md bg-muted px-2 text-[12px] outline-none">
@@ -105,7 +104,6 @@ function AgentPanel({ session, run, agent, providers }: { session: SessionDetail
         <p className="min-w-[200px] flex-1 text-[12px] text-subtle-foreground"><span className="text-muted-foreground">Task · </span>{agent.spec.task}</p>
         <Stat label="Time" value={agent.startedAt ? fmtDuration((agent.endedAt ? Date.parse(agent.endedAt) : now) - Date.parse(agent.startedAt)) : '–'} />
         <Stat label="Tokens" value={fmtTokens(agent.inputTokens + agent.outputTokens)} />
-        <Stat label="Cost" value={fmtCost(agent.cost)} />
       </div>
       <div className="flex items-center gap-4 px-4 py-2 text-[12px] text-muted-foreground">
         <label className="flex items-center gap-1.5"><Switch checked={showSteps} onCheckedChange={setShowSteps} aria-label="Show steps" />Steps</label>

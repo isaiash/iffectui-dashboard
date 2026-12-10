@@ -9,7 +9,7 @@ import { Orchestrator } from './orchestrator';
 
 export type DashboardApp = Awaited<ReturnType<typeof createApp>>;
 
-export async function createApp(opts: { persistence?: EventPersistence; providers?: ProviderRegistry; orchestrate?: boolean } = {}) {
+export async function createApp(opts: { persistence?: EventPersistence; providers?: ProviderRegistry; orchestrate?: boolean; watchProviders?: boolean } = {}) {
   const store = new EventStore(opts.persistence ?? new MemoryPersistence());
   await store.init();
   const providers = opts.providers ?? defaultRegistry();
@@ -29,12 +29,14 @@ export async function createApp(opts: { persistence?: EventPersistence; provider
   queries.register('ListEvents', (p: { sessionId?: string; types?: string[]; limit?: number; before?: number }) => eventLog.query(p ?? {}));
   queries.register('ListProviders', (): ProviderView[] => providers.list().map((p) => {
     const st = p.status();
-    return { id: p.id, label: p.label, description: p.description, configured: st.configured, simulated: providers.isSimulated(p.id), detail: st.detail, env: st.env, defaultModel: p.defaultModel, models: p.models };
+    return { id: p.id, label: p.label, description: p.description, configured: st.configured, checking: Boolean(st.checking), simulated: providers.isSimulated(p.id), detail: st.detail, checks: st.checks, defaultModel: p.defaultModel, models: p.models };
   }));
 
   // Process managers
   const orchestrator = new Orchestrator(store, commands, repo, providers);
-  const stop = opts.orchestrate === false ? () => {} : orchestrator.start();
+  const stopRunner = opts.orchestrate === false ? () => {} : orchestrator.start();
+  const stopWatch = opts.watchProviders ? providers.watch() : () => {};
+  const stop = () => { stopRunner(); stopWatch(); };
 
   return { store, commands, queries, sessions, providers, close: async () => { stop(); await store.flush(); } };
 }

@@ -67,7 +67,7 @@ export function useQuery<T>(url: string | null, affects: (e: EventView) => boole
     let timer: number | undefined;
     let inflight = false;
     let again = false;
-    setState((s) => (s.url === url ? s : { loading: true, url }));
+    setState((s) => (s.url === url ? s : { ...s, error: undefined, loading: true, url }));
     const load = async () => {
       if (inflight) { again = true; return; }
       inflight = true;

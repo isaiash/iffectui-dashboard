@@ -49,7 +49,10 @@ export async function createServer(app: DashboardApp, opts: { staticDir?: string
       limit: req.query.limit ? Number(req.query.limit) : undefined,
       before: req.query.before ? Number(req.query.before) : undefined,
     }));
-  server.get('/api/providers', async () => app.queries.ask('ListProviders'));
+  server.get<{ Querystring: { refresh?: string } }>('/api/providers', async (req) => {
+    if (req.query.refresh === '1') await app.providers.refresh();
+    return app.queries.ask('ListProviders');
+  });
   server.get('/api/health', async () => ({ ok: true, position: app.store.position }));
 
   /* ---- live updates: Server-Sent Events of every appended event */

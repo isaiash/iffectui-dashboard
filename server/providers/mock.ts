@@ -89,10 +89,10 @@ export async function* simulateRun(input: RunInput, label = 'mock'): AsyncIterab
 export class MockProvider implements AgentProvider {
   id = 'mock' as const;
   label = 'Mock';
-  description = 'Local simulator with canned output. Needs no key; useful for demos and tests. Add #fail to a request to see a failure and retry.';
+  description = 'Local simulator with canned output. Needs no account; useful for demos and tests. Add #fail to a request to see a failure and retry.';
   models = [{ id: 'mock-fast', label: 'Mock (fast)', contextLimit: 200_000 }];
   defaultModel = 'mock-fast';
-  status() { return { configured: true, env: [], detail: 'Always available.' }; }
+  status() { return { configured: true, detail: 'Always available. Needs no account.', checks: [] }; }
   async plan(input: PlanInput) { await sleep(700, input.signal); return heuristicPlan(input, 'mock'); }
   run(input: RunInput) { return simulateRun(input); }
 }

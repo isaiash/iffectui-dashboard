@@ -6,7 +6,7 @@ import { cn } from '../../lib/utils';
 import type { ProviderView, SessionSummary } from '../../../server/projections/views';
 import { Panel, PanelHeader, PhasePill, ProviderMark, useCommand } from '../common';
 import { modelLabel } from '../crew-model';
-import { fmtAgo, fmtCost } from '../format';
+import { fmtAgo } from '../format';
 
 export function SessionsTab({ sessions, current, providers, onOpen, onCreate }: {
   sessions: SessionSummary[]; current?: string; providers?: ProviderView[]; onOpen: (id: string) => void; onCreate: (name?: string) => void;
@@ -54,7 +54,6 @@ function SessionCard({ s, current, providers, onOpen }: { s: SessionSummary; cur
         <span>{s.agentCount ? `${s.agentCount} agents` : 'No crew'}</span>
         {s.running > 0 && <span className="text-info">{s.running} working</span>}
         <span>{s.runCount} run{s.runCount === 1 ? '' : 's'}</span>
-        <span>{fmtCost(s.cost)}</span>
         <span className="ml-auto">{fmtAgo(s.updatedAt)}</span>
       </div>
       <div className="relative flex items-center gap-1 border-t pt-2 text-[11px] text-muted-foreground">

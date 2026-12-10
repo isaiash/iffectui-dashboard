@@ -83,8 +83,9 @@ export type ProviderView = {
   description: string;
   configured: boolean;
   simulated: boolean;
+  checking: boolean;
   detail: string;
-  env: { name: string; set: boolean }[];
+  checks: { label: string; ok: boolean; value: string }[];
   defaultModel: string;
-  models: { id: string; label: string; contextLimit: number; price?: { input: number; output: number } }[];
+  models: { id: string; label: string; contextLimit: number }[];
 };

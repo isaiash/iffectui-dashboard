@@ -20,7 +20,7 @@ export function ModelSelect({ providers, provider, model, onChange, disabled, cl
             <SelectLabel className="flex items-center gap-1.5 text-[11px]">
               <ProviderMark provider={p.id} className="size-3" />{p.label}
               {p.simulated && <span className="text-muted-foreground">· simulated</span>}
-              {!p.configured && !p.simulated && p.id !== 'mock' && <span className="text-muted-foreground">· not configured</span>}
+              {!p.configured && !p.simulated && p.id !== 'mock' && <span className="text-muted-foreground">· not signed in</span>}
             </SelectLabel>
             {p.models.map((m) => (
               <SelectItem key={m.id} value={`${p.id}:${m.id}`} disabled={!p.configured && !p.simulated} className="text-[12px]">

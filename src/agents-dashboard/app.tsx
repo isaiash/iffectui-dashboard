@@ -51,7 +51,10 @@ function Dashboard() {
   }, [theme]);
 
   const sessions = useQuery<SessionSummary[]>('/api/sessions', (e) => e.type !== 'AgentOutputAppended', 250);
-  const providers = useQuery<ProviderView[]>('/api/providers', () => false);
+  // Sign-in status is checked on the server; re-read it now and then, and after Check sign-in.
+  const [providerTick, setProviderTick] = useState(0);
+  useEffect(() => { const t = setInterval(() => setProviderTick((n) => n + 1), 30_000); return () => clearInterval(t); }, []);
+  const providers = useQuery<ProviderView[]>(`/api/providers?t=${providerTick}`, () => false);
   const detail = useQuery<SessionDetail>(sessionId ? `/api/sessions/${sessionId}` : null, (e: EventView) => e.streamId === sessionId, 100);
   const list = sessions.data ?? [];
 
@@ -141,7 +144,7 @@ function Dashboard() {
           <TabsContent value="sessions">
             <SessionsTab sessions={list} current={sessionId} providers={providers.data} onOpen={(id) => { switchSession(id); setTab('crew'); }} onCreate={(n) => void createSession(n)} />
           </TabsContent>
-          <TabsContent value="providers"><ProvidersTab providers={providers.data} session={session} /></TabsContent>
+          <TabsContent value="providers"><ProvidersTab providers={providers.data} session={session} onRefresh={async () => { await fetch('/api/providers?refresh=1'); setProviderTick((n) => n + 1); }} /></TabsContent>
           <TabsContent value="events"><EventsTab sessionId={sessionId} /></TabsContent>
         </Tabs>
       </main>
