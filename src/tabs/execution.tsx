@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpIcon, PlayIcon, RotateCcwIcon, SquareIcon, TerminalIcon, ActivityIcon } from 'lucide-react';
-import { Button } from '../../components/ui/button';
-import { Input } from '../../components/ui/input';
-import { Switch } from '../../components/ui/switch';
-import { cn } from '../../lib/utils';
-import type { AgentRunView, ProviderView, RunView, SessionDetail } from '../../../server/projections/views';
+import { Button } from '@iffectui/components/ui/button';
+import { Input } from '@iffectui/components/ui/input';
+import { Switch } from '@iffectui/components/ui/switch';
+import { cn } from '@iffectui/lib/utils';
+import type { AgentRunView, ProviderView, RunView, SessionDetail } from '../../server/projections/views';
 import { AgentStatusPill, Empty, Panel, PanelHeader, PhasePill, ProviderMark, Stat, useCommand } from '../common';
 import { modelLabel } from '../crew-model';
 import { fmtDuration, fmtTime, fmtTokens } from '../format';

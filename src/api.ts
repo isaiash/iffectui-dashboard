@@ -4,7 +4,7 @@
  * state from commands it sent; it waits for the read model to change.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { EventView } from '../../server/projections/views';
+import type { EventView } from '../server/projections/views';
 
 export class ApiError extends Error {
   constructor(message: string, readonly code: string, readonly status: number) { super(message); }

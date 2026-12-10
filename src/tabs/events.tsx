@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PauseIcon, PlayIcon, ScrollTextIcon } from 'lucide-react';
-import { Button } from '../../components/ui/button';
-import { Switch } from '../../components/ui/switch';
-import { cn } from '../../lib/utils';
-import type { EventView } from '../../../server/projections/views';
+import { Button } from '@iffectui/components/ui/button';
+import { Switch } from '@iffectui/components/ui/switch';
+import { cn } from '@iffectui/lib/utils';
+import type { EventView } from '../../server/projections/views';
 import { useQuery } from '../api';
 import { Empty, Panel, PanelHeader } from '../common';
 import { fmtTime } from '../format';

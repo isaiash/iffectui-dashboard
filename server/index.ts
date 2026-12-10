@@ -11,7 +11,7 @@ const app = await createApp({ persistence: new JsonlPersistence(dataFile), watch
 await app.providers.refresh();
 const server = await createServer(app, { staticDir: process.env.STATIC_DIR });
 await server.listen({ port, host });
-console.log(`agents-dashboard API on http://${host}:${port} · ${app.store.position} events replayed from ${dataFile}`);
+console.log(`iffectui-dashboard API on http://${host}:${port} · ${app.store.position} events replayed from ${dataFile}`);
 for (const p of app.providers.list()) console.log(`  ${p.label.padEnd(6)} ${p.status().detail}`);
 
 const shutdown = async () => { await server.close(); await app.close(); process.exit(0); };

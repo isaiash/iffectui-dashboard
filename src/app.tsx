@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '@fontsource-variable/inter';
 import './dashboard.css';
 import { ActivityIcon, CheckIcon, ChevronsUpDownIcon, FolderGit2Icon, GitPullRequestIcon, MoonIcon, PlugIcon, PlusIcon, ScrollTextIcon, SunIcon, TerminalIcon, UsersIcon, LayersIcon } from 'lucide-react';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
-import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
-import { TooltipProvider } from '../components/ui/tooltip';
-import { cn } from '../lib/utils';
-import type { EventView, ProviderView, SessionDetail, SessionSummary } from '../../server/projections/views';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@iffectui/components/ui/tabs';
+import { Popover, PopoverContent, PopoverTrigger } from '@iffectui/components/ui/popover';
+import { TooltipProvider } from '@iffectui/components/ui/tooltip';
+import { cn } from '@iffectui/lib/utils';
+import type { EventView, ProviderView, SessionDetail, SessionSummary } from '../server/projections/views';
 import { send, useConnected, useQuery } from './api';
 import { PhasePill, Toaster, useToast } from './common';
 import { CrewTab } from './tabs/crew';
@@ -104,7 +104,7 @@ function Dashboard() {
     <div className="aui min-h-screen bg-background text-foreground" data-theme={theme}>
       <header className="sticky top-0 z-20 border-b bg-background/85 backdrop-blur">
         <div className="mx-auto flex h-12 max-w-[1320px] items-center gap-3 px-4 lg:px-6">
-          <a href="/agents-dashboard" className="flex items-center gap-2 text-[14px] font-semibold tracking-tight">
+          <a href="/" className="flex items-center gap-2 text-[14px] font-semibold tracking-tight">
             <span className="grid size-5 place-items-center rounded-[6px] bg-foreground text-[11px] text-background">✳</span>agents-dashboard
           </a>
           <span className="text-muted-foreground/50">/</span>

@@ -4,13 +4,13 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createApp } from '../../server/app/app';
-import { MemoryPersistence } from '../../server/cqrs/core';
-import { Integrations } from '../../server/integrations';
-import { GitHubService } from '../../server/integrations/github';
-import { MockProvider } from '../../server/providers/mock';
-import { ProviderRegistry } from '../../server/providers/registry';
-import type { PullRequestDetail, PullRequestView, SessionDetail } from '../../server/projections/views';
+import { createApp } from '../server/app/app';
+import { MemoryPersistence } from '../server/cqrs/core';
+import { Integrations } from '../server/integrations';
+import { GitHubService } from '../server/integrations/github';
+import { MockProvider } from '../server/providers/mock';
+import { ProviderRegistry } from '../server/providers/registry';
+import type { PullRequestDetail, PullRequestView, SessionDetail } from '../server/projections/views';
 
 const until = async (fn: () => boolean, ms = 30_000) => {
   const end = Date.now() + ms;

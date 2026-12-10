@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { CheckIcon, CircleAlertIcon, XIcon } from 'lucide-react';
-import { cn } from '../lib/utils';
+import { cn } from '@iffectui/lib/utils';
 import { send, type ApiError } from './api';
-import type { AgentStatus, ProviderId } from '../../server/domain/types';
-import type { SessionPhase } from '../../server/projections/views';
+import type { AgentStatus, ProviderId } from '../server/domain/types';
+import type { SessionPhase } from '../server/projections/views';
 
 /* ------------------------------------------------------------------ provider marks (drawn for this app) */
 

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowUpIcon, CheckIcon, PlayIcon, RotateCcwIcon, SparklesIcon, SquareIcon, Trash2Icon, UsersIcon, XIcon } from 'lucide-react';
-import { AgentCrew, type CrewAgent, type CrewSteerAction } from '../../agents-ui/components/agent-crew/agent-crew';
-import { Button } from '../../components/ui/button';
-import { Textarea } from '../../components/ui/textarea';
-import { cn } from '../../lib/utils';
-import type { AgentSpec, ProviderId } from '../../../server/domain/types';
-import type { ProposalView, ProviderView, RunView, SessionDetail, SessionSummary } from '../../../server/projections/views';
+import { AgentCrew, type CrewAgent, type CrewSteerAction } from '@iffectui/agents-ui/components/agent-crew/agent-crew';
+import { Button } from '@iffectui/components/ui/button';
+import { Textarea } from '@iffectui/components/ui/textarea';
+import { cn } from '@iffectui/lib/utils';
+import type { AgentSpec, ProviderId } from '../../server/domain/types';
+import type { ProposalView, ProviderView, RunView, SessionDetail, SessionSummary } from '../../server/projections/views';
 import { AgentStatusPill, Empty, Panel, PanelHeader, PhasePill, ProviderMark, Stat, useCommand, useToast } from '../common';
 import { crewHandoffs, crewTree, modelLabel } from '../crew-model';
 import { ModelSelect } from '../model-select';

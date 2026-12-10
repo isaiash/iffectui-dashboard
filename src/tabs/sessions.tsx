@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { ArchiveIcon, ArchiveRestoreIcon, FolderGit2Icon, GitPullRequestIcon, PencilIcon, PlusIcon } from 'lucide-react';
-import { Button } from '../../components/ui/button';
-import { Input } from '../../components/ui/input';
-import { cn } from '../../lib/utils';
-import type { ProviderView, SessionSummary } from '../../../server/projections/views';
+import { Button } from '@iffectui/components/ui/button';
+import { Input } from '@iffectui/components/ui/input';
+import { cn } from '@iffectui/lib/utils';
+import type { ProviderView, SessionSummary } from '../../server/projections/views';
 import { Panel, PanelHeader, PhasePill, ProviderMark, useCommand } from '../common';
 import { modelLabel } from '../crew-model';
 import { fmtAgo } from '../format';

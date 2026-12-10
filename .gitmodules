@@ -1,0 +1,3 @@
+[submodule "iffectui"]
+	path = iffectui
+	url = https://github.com/isaiash/iffectui.git

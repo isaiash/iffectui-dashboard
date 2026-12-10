@@ -1,5 +1,5 @@
-/* agents-dashboard: the iffectUI tokens (styles.css) plus motion and prose. */
-@import "../agents-ui/styles.css";
+/* iffectui-dashboard: the iffectUI tokens (iffectui/src/agents-ui/styles.css) plus motion and prose. */
+@import "../iffectui/src/agents-ui/styles.css";
 @source "./";
 
 @keyframes dash-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }

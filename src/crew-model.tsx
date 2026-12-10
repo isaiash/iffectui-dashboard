@@ -1,7 +1,7 @@
 /** Maps read models onto the iffectUI AgentCrew component's data shape. */
-import type { CrewAgent, CrewHandoff, CrewStatus } from '../agents-ui/components/agent-crew/agent-crew';
-import type { AgentSpec, AgentStatus, CrewPlan } from '../../server/domain/types';
-import type { AgentRunView, ProviderView, RunView } from '../../server/projections/views';
+import type { CrewAgent, CrewHandoff, CrewStatus } from '@iffectui/agents-ui/components/agent-crew/agent-crew';
+import type { AgentSpec, AgentStatus, CrewPlan } from '../server/domain/types';
+import type { AgentRunView, ProviderView, RunView } from '../server/projections/views';
 import { ProviderMark } from './common';
 
 const CREW_STATUS: Record<AgentStatus, CrewStatus> = { pending: 'idle', running: 'active', done: 'done', failed: 'failed', stopped: 'paused' };

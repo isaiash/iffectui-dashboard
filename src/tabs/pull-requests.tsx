@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { CheckIcon, ChevronDownIcon, ExternalLinkIcon, FolderGit2Icon, GitMergeIcon, GitPullRequestIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from 'lucide-react';
-import { Button } from '../../components/ui/button';
-import { cn } from '../../lib/utils';
-import type { PullRequestStatus } from '../../../server/domain/types';
-import type { PullRequestDetail, PullRequestView, RunView, SessionDetail } from '../../../server/projections/views';
+import { Button } from '@iffectui/components/ui/button';
+import { cn } from '@iffectui/lib/utils';
+import type { PullRequestStatus } from '../../server/domain/types';
+import type { PullRequestDetail, PullRequestView, RunView, SessionDetail } from '../../server/projections/views';
 import { useQuery } from '../api';
 import { Empty, Panel, PanelHeader, useCommand, useToast } from '../common';
 import { fmtAgo } from '../format';

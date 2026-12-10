@@ -1,0 +1,13 @@
+node_modules/
+dist/
+test-results/
+.DS_Store
+*.log
+.env
+.env.*
+.vscode/
+.idea/
+.claude/settings.local.json
+
+# Event log (the dashboard's local state)
+.data/

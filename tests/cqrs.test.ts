@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createApp } from '../../server/app/app';
-import { MemoryPersistence } from '../../server/cqrs/core';
-import { ProviderRegistry } from '../../server/providers/registry';
-import { MockProvider } from '../../server/providers/mock';
-import type { SessionDetail } from '../../server/projections/views';
+import { createApp } from '../server/app/app';
+import { MemoryPersistence } from '../server/cqrs/core';
+import { ProviderRegistry } from '../server/providers/registry';
+import { MockProvider } from '../server/providers/mock';
+import type { SessionDetail } from '../server/projections/views';
 
 const fast = () => new ProviderRegistry([new MockProvider()]);
 const until = async (fn: () => boolean, ms = 15_000) => {
@@ -102,7 +102,7 @@ test('read models are rebuilt from the event log alone', async () => {
 });
 
 test('provider CLIs never see API keys, so they use the subscription login', async () => {
-  const { subscriptionEnv } = await import('../../server/providers/cli');
+  const { subscriptionEnv } = await import('../server/providers/cli');
   process.env.ANTHROPIC_API_KEY = 'sk-test';
   process.env.OPENAI_API_KEY = 'sk-test';
   const env = subscriptionEnv();
@@ -115,7 +115,7 @@ test('provider CLIs never see API keys, so they use the subscription login', asy
 test('the Claude provider drives the signed-in CLI and streams its output', async () => {
   process.env.CLAUDE_CLI_PATH = new URL('./fixtures/fake-claude.mjs', import.meta.url).pathname;
   process.env.ANTHROPIC_API_KEY = 'sk-should-not-leak';
-  const { ClaudeProvider } = await import('../../server/providers/claude');
+  const { ClaudeProvider } = await import('../server/providers/claude');
   const claude = new ClaudeProvider();
   const status = await claude.refresh();
   assert.equal(status.configured, true);

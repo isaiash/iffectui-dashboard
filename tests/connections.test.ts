@@ -4,16 +4,16 @@ import { createServer as createHttpServer, type IncomingMessage } from 'node:htt
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createApp } from '../../server/app/app';
-import { MemoryPersistence } from '../../server/cqrs/core';
-import { defaultSettings, effectiveConnections } from '../../server/domain/connections';
-import { Integrations } from '../../server/integrations';
-import { GitHubService } from '../../server/integrations/github';
-import { HindsightMemory, ObsidianMemory, PostgresMemory } from '../../server/integrations/memory';
-import { MockProvider } from '../../server/providers/mock';
-import { ProviderRegistry } from '../../server/providers/registry';
-import type { AgentProvider } from '../../server/providers/types';
-import type { ConnectionView, SessionDetail } from '../../server/projections/views';
+import { createApp } from '../server/app/app';
+import { MemoryPersistence } from '../server/cqrs/core';
+import { defaultSettings, effectiveConnections } from '../server/domain/connections';
+import { Integrations } from '../server/integrations';
+import { GitHubService } from '../server/integrations/github';
+import { HindsightMemory, ObsidianMemory, PostgresMemory } from '../server/integrations/memory';
+import { MockProvider } from '../server/providers/mock';
+import { ProviderRegistry } from '../server/providers/registry';
+import type { AgentProvider } from '../server/providers/types';
+import type { ConnectionView, SessionDetail } from '../server/projections/views';
 
 const tmp = mkdtempSync(join(tmpdir(), 'agents-dashboard-conn-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));

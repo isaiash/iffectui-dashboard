@@ -1,6 +1,6 @@
 import { CheckIcon, CircleDashedIcon, LoaderIcon, TerminalSquareIcon, XIcon } from 'lucide-react';
-import { cn } from '../lib/utils';
-import type { ProviderView } from '../../server/projections/views';
+import { cn } from '@iffectui/lib/utils';
+import type { ProviderView } from '../server/projections/views';
 import { fmtTokens } from './format';
 
 const SIGN_IN: Record<string, { steps: string[]; plan: string }> = {

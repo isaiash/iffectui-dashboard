@@ -1,7 +1,7 @@
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '../components/ui/select';
-import { cn } from '../lib/utils';
-import type { ProviderId } from '../../server/domain/types';
-import type { ProviderView } from '../../server/projections/views';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@iffectui/components/ui/select';
+import { cn } from '@iffectui/lib/utils';
+import type { ProviderId } from '../server/domain/types';
+import type { ProviderView } from '../server/projections/views';
 import { ProviderMark } from './common';
 
 /** One select for provider + model, grouped by provider. */
