@@ -47,7 +47,7 @@ export function ConnectionsTab({ session, providers, onRefreshProviders }: { ses
   };
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <Panel>
         <PanelHeader
           title="Connections"
@@ -71,7 +71,7 @@ export function ConnectionsTab({ session, providers, onRefreshProviders }: { ses
       </Panel>
 
       {SECTIONS.map((sec) => (
-        <section key={sec.title} aria-label={sec.title} className="grid gap-2.5">
+        <section key={sec.title} aria-label={sec.title} className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
           <div className="flex items-start gap-2 px-1">
             <span className="mt-0.5 text-muted-foreground [&_svg]:size-3.5">{sec.icon}</span>
             <div><h2 className="text-[13px] font-semibold">{sec.title}</h2><p className="text-[12px] text-muted-foreground">{sec.description}</p></div>
@@ -173,7 +173,7 @@ function Health({ status }: { status: ConnectionView['status'] }) {
         <p className="min-w-0 flex-1 text-[12px] text-muted-foreground">{status.detail}</p>
       </div>
       {status.checks.length > 0 && (
-        <ul className="grid gap-1" aria-label="Checks">
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-1" aria-label="Checks">
           {status.checks.map((ch) => (
             <li key={ch.label} className="flex items-center gap-2 text-[12px]">
               {ch.ok ? <CheckIcon className="size-3 text-success" /> : <XIcon className="size-3 text-muted-foreground" />}
@@ -216,7 +216,7 @@ function Field({ f, value, placeholder, onChange, provider }: { f: FieldSpec; va
     control = <Input id={id} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} aria-label={f.label} spellCheck={false}
       className={cn('h-7 text-[12px] md:text-[12px] shadow-none', (f.type === 'env' || f.type === 'path' || f.type === 'repo') && 'font-mono text-[11.5px] md:text-[11.5px]')} />;
   }
-  return <div className="grid gap-1">{label}{control}{f.help && <p className="text-[11px] text-muted-foreground">{f.help}</p>}</div>;
+  return <div className="grid grid-cols-[minmax(0,1fr)] gap-1">{label}{control}{f.help && <p className="text-[11px] text-muted-foreground">{f.help}</p>}</div>;
 }
 
 /* ------------------------------------------------------------------ the session's repository */

@@ -60,7 +60,7 @@ export function Panel({ className, children, ...rest }: React.ComponentProps<'se
 
 export function PanelHeader({ title, description, actions, className }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; className?: string }) {
   return (
-    <div className={cn('flex items-start justify-between gap-3 px-4 pt-3.5 pb-2', className)}>
+    <div className={cn('flex flex-wrap items-start justify-between gap-3 px-4 pt-3.5 pb-2', className)}>
       <div className="min-w-0">
         <h2 className="text-[13px] font-semibold tracking-[-0.005em]">{title}</h2>
         {description && <p className="mt-0.5 text-[12px] text-muted-foreground">{description}</p>}

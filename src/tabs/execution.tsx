@@ -18,11 +18,11 @@ export function ExecutionTab({ session, providers, agentId, onAgent }: { session
   const selected = run.agents.find((a) => a.spec.id === agentId) ?? run.agents.find((a) => a.status === 'running') ?? run.agents.find((a) => a.status === 'failed') ?? run.agents[0];
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <RunHeader session={session} run={run} runs={session.runs} onRun={setRunId} />
       <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
         <Panel aria-label="Agents in this run" className="self-start p-1.5">
-          <ul className="grid gap-0.5">
+          <ul className="grid grid-cols-[minmax(0,1fr)] gap-0.5">
             {run.agents.map((a, i) => (
               <li key={a.spec.id}>
                 <button type="button" aria-current={a.spec.id === selected.spec.id ? 'true' : undefined} onClick={() => onAgent(a.spec.id)}
@@ -114,7 +114,7 @@ function AgentPanel({ session, run, agent, providers }: { session: SessionDetail
         {entries.length === 0 ? (
           <p className="py-10 text-center text-[12px] text-muted-foreground">{agent.status === 'pending' ? (deps.length ? `Waiting for ${deps.join(', ')}.` : 'Waiting to start.') : 'No output.'}</p>
         ) : (
-          <ol className="grid gap-2">
+          <ol className="grid grid-cols-[minmax(0,1fr)] gap-2">
             {entries.map((o, i) => (
               <li key={i} className="dash-in">
                 {o.kind === 'text' ? <Markdown text={o.text} /> : (

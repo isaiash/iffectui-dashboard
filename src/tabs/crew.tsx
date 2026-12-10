@@ -28,7 +28,7 @@ export function CrewTab({ session, sessions, providers, theme, onSwitch, onOpenE
   const live = session.phase === 'planning' || session.phase === 'running';
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <RequestComposer session={session} providers={providers} disabled={live || session.status === 'archived'} />
       {showProposal && proposal.status === 'planning' && <Planning proposal={proposal} providers={providers} />}
       {showProposal && proposal.status === 'failed' && <PlanningFailed proposal={proposal} sessionId={session.id} />}
@@ -57,7 +57,7 @@ function RequestComposer({ session, providers, disabled }: { session: SessionDet
   };
   return (
     <Panel aria-label="New request">
-      <form className="grid gap-2 p-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <form className="grid grid-cols-[minmax(0,1fr)] gap-2 p-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <Textarea
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
@@ -226,7 +226,7 @@ function LiveCrew({ session, run, sessions, providers, theme, onSwitch, onOpenEx
   const done = run.agents.filter((a) => a.status === 'done').length;
   const lead = run.agents[0];
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <Panel aria-label="Run status">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
           <div className="flex min-w-0 flex-1 items-center gap-2">

@@ -16,7 +16,7 @@ export function SessionsTab({ sessions, current, providers, onOpen, onCreate }: 
   const list = sessions.filter((s) => showArchived || s.status === 'active');
   const archived = sessions.length - sessions.filter((s) => s.status === 'active').length;
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <Panel>
         <PanelHeader title="Sessions" description="Each session keeps its own requests, crews and runs. Several can run at the same time." actions={
           archived > 0 && <Button size="sm" variant="ghost" className="h-7 text-[12px]" onClick={() => setShowArchived((v) => !v)}>{showArchived ? 'Hide' : 'Show'} archived ({archived})</Button>
