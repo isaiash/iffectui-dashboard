@@ -124,7 +124,7 @@ function Dashboard() {
       <main className="mx-auto max-w-[1320px] px-4 pt-4 pb-16 lg:px-6">
         <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="gap-4">
           <div className="flex flex-wrap items-center gap-3">
-            <TabsList aria-label="Views" className="h-9">
+            <TabsList aria-label="Views" className="h-9 max-w-full justify-start overflow-x-auto">
               <TabsTrigger value="crew" className="gap-1.5 px-3 text-[13px]"><UsersIcon className="size-3.5" />Crew{session?.phase === 'proposed' && <Badge tone="warn">1</Badge>}</TabsTrigger>
               <TabsTrigger value="execution" className="gap-1.5 px-3 text-[13px]"><TerminalIcon className="size-3.5" />Execution{session && session.running > 0 && <Badge tone="run">{session.running}</Badge>}</TabsTrigger>
               <TabsTrigger value="sessions" className="gap-1.5 px-3 text-[13px]"><LayersIcon className="size-3.5" />Sessions<Badge tone={needs ? 'warn' : 'rest'}>{list.filter((s) => s.status === 'active').length}</Badge></TabsTrigger>
@@ -163,7 +163,7 @@ function Badge({ tone, children }: { tone: 'warn' | 'run' | 'rest'; children: Re
 }
 
 function Loading() {
-  return <div className="grid gap-3">{[0, 1].map((i) => <div key={i} className="dash-skeleton h-28 rounded-[14px]" />)}</div>;
+  return <div className="grid grid-cols-[minmax(0,1fr)] gap-3">{[0, 1].map((i) => <div key={i} className="dash-skeleton h-28 rounded-[14px]" />)}</div>;
 }
 
 function SessionSwitcher({ sessions, current, onSwitch, onCreate }: { sessions: SessionSummary[]; current?: SessionDetail; onSwitch: (id: string) => void; onCreate: () => void }) {

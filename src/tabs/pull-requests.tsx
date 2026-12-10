@@ -37,7 +37,7 @@ export function PullRequestsTab({ session, onOpenConnections }: { session?: Sess
   const waiting = list.filter((p) => p.status === 'review' || p.status === 'failed');
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <Panel>
         <PanelHeader
           title="Pull requests"
@@ -63,7 +63,7 @@ export function PullRequestsTab({ session, onOpenConnections }: { session?: Sess
           </Empty>
         </Panel>
       )}
-      <div className="grid gap-2.5">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
         {list.map((pr) => <PullRequestCard key={pr.id} pr={pr} showSession={scope === 'all'} />)}
       </div>
     </div>
