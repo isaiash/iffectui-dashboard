@@ -1,6 +1,6 @@
 /** Read-model shapes served by the query side. The web client imports these types. */
 import type { ConnectionConfig, ConnectionId, ConnectionKind, FieldSpec, SessionOverride } from '../domain/connections';
-import type { AgentSpec, AgentStatus, ChangedFile, CrewPlan, OutputKind, ProposalStatus, ProviderId, PullRequestStatus, RunStatus, SessionRepo, SessionStatus, WorkspaceStatus } from '../domain/types';
+import type { AgentSpec, AgentStatus, ChangedFile, CrewPlan, DeploymentStatus, OutputKind, ProposalStatus, ProviderId, PullRequestStatus, RunStatus, SessionRepo, SessionStatus, WorkspaceStatus } from '../domain/types';
 import type { Check } from '../integrations/types';
 
 export type SessionPhase = 'empty' | 'planning' | 'proposed' | 'running' | 'needs_attention' | 'done' | 'stopped' | 'failed' | 'rejected';
@@ -135,11 +135,27 @@ export type ConnectionView = {
   session?: { override?: SessionOverride; enabled: boolean; config: ConnectionConfig; source: 'default' | 'session' };
 };
 
+export type DeploymentView = {
+  id: string;
+  status: DeploymentStatus;
+  runId?: string;
+  dir: string;
+  project: string;
+  branch: string;
+  auto: boolean;
+  url?: string;
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type SessionDetail = SessionSummary & {
   proposals: ProposalView[];
   currentProposal?: ProposalView;
   runs: RunView[];
   activeRun?: RunView;
+  /** Newest first. */
+  deployments: DeploymentView[];
 };
 
 export type EventView = { seq: number; id: string; type: string; streamId: string; version: number; at: string; payload: unknown; actor?: string };

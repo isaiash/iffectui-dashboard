@@ -4,12 +4,12 @@
  */
 import type { Projection, StoredEvent } from '../cqrs/core';
 import type { DomainEvent } from '../domain/types';
-import type { AgentRunView, ProposalView, RunView, SessionDetail, SessionPhase, SessionSummary } from './views';
+import type { AgentRunView, DeploymentView, ProposalView, RunView, SessionDetail, SessionPhase, SessionSummary } from './views';
 
 const MAX_OUTPUT_ENTRIES = 600;
 const MAX_TEXT = 200_000;
 
-type Doc = { summary: SessionSummary; proposals: Map<string, ProposalView>; runs: Map<string, RunView>; currentProposal?: string; activeRun?: string; prs: Map<string, string> };
+type Doc = { summary: SessionSummary; proposals: Map<string, ProposalView>; runs: Map<string, RunView>; currentProposal?: string; activeRun?: string; prs: Map<string, string>; deployments: Map<string, DeploymentView> };
 
 export class SessionsProjection implements Projection {
   name = 'sessions';
@@ -34,6 +34,7 @@ export class SessionsProjection implements Projection {
       currentProposal: d.currentProposal ? d.proposals.get(d.currentProposal) : undefined,
       runs,
       activeRun: d.activeRun ? d.runs.get(d.activeRun) : undefined,
+      deployments: [...d.deployments.values()].reverse(),
     };
   }
 
@@ -43,7 +44,7 @@ export class SessionsProjection implements Projection {
     if (e.type === 'SessionCreated') {
       this.docs.set(stored.streamId, {
         summary: { id: stored.streamId, name: e.payload.name, status: 'active', phase: 'empty', createdAt: at, updatedAt: at, plannerProvider: e.payload.plannerProvider, plannerModel: e.payload.plannerModel, agentCount: 0, running: 0, needsYou: 0, runCount: 0, cost: 0, version: stored.version, autoPr: false, overrides: {}, prsInReview: 0 },
-        proposals: new Map(), runs: new Map(), prs: new Map(),
+        proposals: new Map(), runs: new Map(), prs: new Map(), deployments: new Map(),
       });
       this.emit(stored);
       return;
@@ -166,6 +167,9 @@ export class SessionsProjection implements Projection {
       case 'PullRequestStateChanged': d.prs.set(e.payload.prId, e.payload.state); break;
       case 'MemoryRetained': { const r = d.runs.get(e.payload.runId); if (r) r.memory = { backend: e.payload.backend, ref: e.payload.ref }; break; }
       case 'MemoryRetainFailed': { const r = d.runs.get(e.payload.runId); if (r) r.memory = { backend: e.payload.backend, error: e.payload.error }; break; }
+      case 'SiteDeployRequested': { const p = e.payload; d.deployments.set(p.deployId, { id: p.deployId, status: 'deploying', runId: p.runId, dir: p.dir, project: p.project, branch: p.branch, auto: p.auto, createdAt: at, updatedAt: at }); break; }
+      case 'SiteDeployed': { const x = d.deployments.get(e.payload.deployId); if (x) Object.assign(x, { status: 'live', url: e.payload.url, error: undefined, updatedAt: at }); break; }
+      case 'SiteDeployFailed': { const x = d.deployments.get(e.payload.deployId); if (x) Object.assign(x, { status: 'failed', error: e.payload.error, updatedAt: at }); break; }
     }
     this.summarise(d);
     this.emit(stored);

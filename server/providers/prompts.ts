@@ -64,6 +64,7 @@ export function agentPrompt(input: RunInput) {
   if (input.workspace) {
     const w = input.workspace;
     parts.push(`You are working in a local copy of the GitHub repository ${w.repo} at ${w.path}, on branch ${w.branch} (up to date with ${w.baseBranch}). Make your changes as files in that folder. Do not push, and do not open pull requests: the dashboard commits the crew's changes and opens the pull request.`);
+    if (w.site) parts.push(`The folder ${w.site.outputDir === '.' ? 'at the root of the copy' : `"${w.site.outputDir}" in the copy`} is published as a static website to Cloudflare Pages (project ${w.site.project})${w.site.auto ? ' when the run finishes' : ' when the user deploys it'}. If the request is for a website, put ready-to-serve files there (index.html and its assets, or the build output). Do not deploy it yourself.`);
   }
   if (input.skillsDir) parts.push(`Shared skills (instructions, templates and scripts) are in ${input.skillsDir}. Read the ones that fit your task and follow them.`);
   if (input.memories?.length) parts.push('From long-term memory (earlier runs), in case it helps:\n' + input.memories.map((m) => `- ${m.replace(/\s+/g, ' ').slice(0, 600)}`).join('\n'));

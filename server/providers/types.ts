@@ -25,7 +25,7 @@ export type RunInput = {
   attempt: number;
   signal: AbortSignal;
   /** Set when the session works on a GitHub repository: the job's own local working copy. Agents may change files there. */
-  workspace?: { path: string; repo: string; branch: string; baseBranch: string };
+  workspace?: { path: string; repo: string; branch: string; baseBranch: string; site?: { outputDir: string; project: string; auto: boolean } };
   /** Local copy of the shared skills repository, when one is configured. */
   skillsDir?: string;
   /** What long-term memory recalled for this request. */

@@ -13,6 +13,7 @@ import { registerCommands, SettingsRepository } from './commands';
 import { GitWorkflow } from './git-workflow';
 import { Orchestrator } from './orchestrator';
 import { RunResources } from './run-resources';
+import { SiteDeployer } from './site-deployer';
 
 export type DashboardApp = Awaited<ReturnType<typeof createApp>>;
 
@@ -89,7 +90,8 @@ export async function createApp(opts: { persistence?: EventPersistence; provider
   const resources = new RunResources(store, commands, repo, settingsRepo, integrations);
   const orchestrator = new Orchestrator(store, commands, repo, providers, settingsRepo, resources);
   const git = new GitWorkflow(store, commands, repo, settingsRepo, integrations);
-  const managers = opts.orchestrate === false ? [] : [orchestrator.start(), git.start(), resources.start()];
+  const deployer = new SiteDeployer(store, commands, repo, settingsRepo, integrations);
+  const managers = opts.orchestrate === false ? [] : [orchestrator.start(), git.start(), resources.start(), deployer.start()];
   const stopWatch = opts.watchProviders ? providers.watch() : () => {};
   let watchConnections: NodeJS.Timeout | undefined;
   if (opts.watchProviders) {

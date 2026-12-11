@@ -18,7 +18,18 @@ The installer needs only `git`, `tar` and `curl` (or `wget`). It never calls a p
 
 - It uses your Node.js if it is version 22 or newer. Otherwise it downloads the official Node.js 24 build (checksum verified) into `~/.local/share/iffectui-dashboard/node`. On musl systems such as Alpine it uses the unofficial musl build.
 - It clones this repository with `--recurse-submodules` into `~/iffectui-dashboard` (or updates it if it is already there) and runs `npm ci`.
-- It writes a launcher, `~/.local/bin/iffectui-dashboard`, and prints how to start.
+- It writes a launcher, `~/.local/bin/iffectui-dashboard`, **starts the dashboard in the background**, and ends by printing only where it is running and how to control it:
+
+```
+✔ iffectui-dashboard is running at http://127.0.0.1:4173/
+
+  Stop:     iffectui-dashboard stop
+  Start:    iffectui-dashboard start
+  Status:   iffectui-dashboard status
+  Logs:     iffectui-dashboard logs
+```
+
+`iffectui-dashboard run` runs it in the foreground instead, and `restart` restarts it. Running the installer again updates the code and restarts the dashboard.
 
 Change the defaults with environment variables, for example:
 
@@ -32,6 +43,11 @@ curl -fsSL https://raw.githubusercontent.com/isaiash/iffectui-dashboard/main/ins
 | `IFFECTUI_DASHBOARD_REF` | `main` |
 | `IFFECTUI_NODE_MAJOR` | `24` (only used when Node.js has to be downloaded) |
 | `IFFECTUI_PREFIX` | `~/.local` (where Node.js and the launcher go) |
+| `IFFECTUI_HOST` | `127.0.0.1`. Use `0.0.0.0` to reach it from your network; it has no login, so only on networks you trust. |
+| `IFFECTUI_PORT` / `IFFECTUI_API_PORT` | `4173` / `4174` |
+| `IFFECTUI_NO_START` | Set to `1` to install without starting. |
+
+The launcher reads `IFFECTUI_HOST` and the ports too, for example `IFFECTUI_PORT=8080 iffectui-dashboard restart`.
 
 ### Manual install
 
@@ -69,7 +85,7 @@ Tabs:
 | --- | --- |
 | Crew | Request composer, proposal review and confirmation, and the live crew (`AgentCrew`) with handoffs, status, context use and steering (stop, retry, message). |
 | Execution | Per-agent live output (Markdown, tool calls, activity), timing and tokens; stop or retry an agent, stop or resume the run, leave a note for an agent's next attempt, browse earlier runs. |
-| Sessions | Create, open, rename, archive and restore sessions. Each one has its own requests, crews and runs, and several can run at once. |
+| Sessions | Create, open, rename, archive and restore sessions (rename the current one from the pencil next to its name in the header, or double-click the name). Each one has its own requests, crews and runs, and several can run at once. |
 | Pull requests | Every pull request the crews proposed or opened, from all sessions or this one. Review the changed files and diff, approve (opens it on GitHub) or discard, squash-merge, refresh state and checks from GitHub. Also the session's working copy, with **Sync with main**. |
 | Connections | Turn connections on or off and set them up: Claude and Codex, long-term memory (Hindsight, PostgreSQL, Obsidian), GitHub (with a `gh` check) and a shared skills repository. **Defaults** apply to every session; **This session** overrides or switches them off for one session, and sets its repository, base branch, automatic PRs and planner. |
 | Event log | The raw, live event log the read models are built from, per session or for all of them. |
@@ -131,6 +147,7 @@ Each connection has a global default (on or off, plus its settings) and each ses
 | Obsidian | Long-term memory as Markdown notes with front matter, in a folder of your vault. | Vault folder and notes folder. |
 | GitHub | Clones, pushes and opens pull requests with `git` and the `gh` CLI. The check shows the `gh` version, whether it is signed in, and the account. | `gh auth login`. Optionally the account `gh` must be signed in as, and the default base branch. |
 | Skills repository | Optional. Cloned (and fetched before every run) to `WORKSPACES_DIR/skills/`; agents get its path and are told to use the skills that fit. | `owner/name`, branch and an optional folder. |
+| Cloudflare Pages | Publishes a static website with the `wrangler` CLI (`npx wrangler@4` is used if it is not installed). Each finished run that changed files is deployed to its own preview URL (`run-<id>.<project>.pages.dev`) when **Deploy finished runs** is on, and the card has buttons to deploy the latest run's working copy or any folder to the production branch. Agents are told which folder gets published. | `npx wrangler login`, or name the variable that holds an API token (the token is never stored). A Pages project name (created on the first deploy), the folder to publish inside the working copy (`dist`, `public` or `.`), the production branch, and optionally the account ID. |
 
 Memory is one choice: switching a backend on switches the others off, by default or for a session. Secrets are never stored: settings only hold the *name* of an environment variable, so nothing secret reaches the event log. A finished run shows where its result was saved, and agents show how many memories were recalled.
 

@@ -38,6 +38,7 @@ export type WorkspaceStatus = 'preparing' | 'ready' | 'failed';
  */
 export type PullRequestStatus = 'review' | 'opening' | 'open' | 'merging' | 'merged' | 'closed' | 'discarded' | 'failed';
 export type ChangedFile = { path: string; additions: number; deletions: number };
+export type DeploymentStatus = 'deploying' | 'live' | 'failed';
 
 /** Every event the write side can append, keyed by type. */
 export type EventPayloads = {
@@ -98,6 +99,11 @@ export type EventPayloads = {
   /* Long-term memory. */
   MemoryRetained: { sessionId: string; runId: string; backend: ConnectionId; ref: string };
   MemoryRetainFailed: { sessionId: string; runId: string; backend: ConnectionId; error: string };
+
+  /* Websites published to Cloudflare Pages, from a run's working copy (`runId`) or a folder. */
+  SiteDeployRequested: { sessionId: string; deployId: string; runId?: string; dir: string; project: string; branch: string; auto: boolean };
+  SiteDeployed: { sessionId: string; deployId: string; url: string };
+  SiteDeployFailed: { sessionId: string; deployId: string; error: string };
 };
 
 export type EventType = keyof EventPayloads;

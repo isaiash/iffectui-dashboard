@@ -33,7 +33,9 @@ export class RunResources {
     const s = this.repo.load(sessionId).state;
     const run = s.runs.get(runId);
     const w = run?.workspace;
-    const workspace = w?.status === 'ready' && w.path && w.branch ? { path: w.path, repo: w.repo.fullName, branch: w.branch, baseBranch: w.repo.baseBranch } : undefined;
+    const cf = this.settings.effective(s).cloudflare;
+    const site = cf.enabled && cf.config.project ? { outputDir: cf.config.outputDir || '.', project: cf.config.project, auto: cf.config.autoDeploy === 'on' } : undefined;
+    const workspace = w?.status === 'ready' && w.path && w.branch ? { path: w.path, repo: w.repo.fullName, branch: w.branch, baseBranch: w.repo.baseBranch, ...(site ? { site } : {}) } : undefined;
     const key = `${sessionId}/${runId}`;
     if (!this.shared.has(key)) this.shared.set(key, this.load(sessionId, run?.prompt ?? ''));
     const shared = await this.shared.get(key)!;

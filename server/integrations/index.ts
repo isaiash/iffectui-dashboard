@@ -1,24 +1,27 @@
 /**
- * The non-provider connections (memory, GitHub, skills) and their health
+ * The non-provider connections (memory, GitHub, skills, Cloudflare Pages) and their health
  * checks. Checks are slow (they start CLIs and open sockets), so the last
  * result is cached and refreshed in the background, like provider sign-ins.
  */
 import { CONNECTIONS, missingFields, type ConnectionConfig, type ConnectionId, type GlobalSettings } from '../domain/connections';
+import { CloudflareService } from './cloudflare';
 import { GitHubService } from './github';
 import { defaultMemoryBackends, type MemoryBackend } from './memory';
 import { notChecked, type ConnectionStatus } from './types';
 
-export type IntegrationsOptions = { github?: GitHubService; memory?: Record<string, MemoryBackend> };
+export type IntegrationsOptions = { github?: GitHubService; memory?: Record<string, MemoryBackend>; cloudflare?: CloudflareService };
 
 export class Integrations {
   readonly github: GitHubService;
   readonly memory: Record<string, MemoryBackend>;
+  readonly cloudflare: CloudflareService;
   private cache = new Map<string, { key: string; status: ConnectionStatus }>();
   private running = new Map<string, Promise<ConnectionStatus>>();
 
   constructor(opts: IntegrationsOptions = {}) {
     this.github = opts.github ?? new GitHubService();
     this.memory = opts.memory ?? defaultMemoryBackends();
+    this.cloudflare = opts.cloudflare ?? new CloudflareService();
   }
 
   /** Last known status for this config, without blocking. */
@@ -49,6 +52,7 @@ export class Integrations {
     if (this.memory[id]) return this.memory[id].check(config);
     if (id === 'github') return this.github.status(config.account || undefined);
     if (id === 'skills') return this.github.checkRepo(config.repo, config.branch);
+    if (id === 'cloudflare') return this.cloudflare.status(config);
     return notChecked('Checked with the provider sign-in.');
   }
 

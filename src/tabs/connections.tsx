@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { BrainIcon, CheckIcon, FolderGit2Icon, GitPullRequestIcon, LoaderIcon, PlugIcon, RefreshCwIcon, RotateCcwIcon, ServerCogIcon, SparklesIcon, XIcon } from 'lucide-react';
+import { BrainIcon, CheckIcon, CloudUploadIcon, ExternalLinkIcon, FolderGit2Icon, GitPullRequestIcon, GlobeIcon, LoaderIcon, PlugIcon, RefreshCwIcon, RotateCcwIcon, ServerCogIcon, SparklesIcon, XIcon } from 'lucide-react';
 import { Button } from '@iffectui/components/ui/button';
 import { Input } from '@iffectui/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@iffectui/components/ui/select';
@@ -18,6 +18,7 @@ const SECTIONS: { kind: ConnectionKind[]; title: string; description: string; ic
   { kind: ['provider'], title: 'Providers', description: 'Model providers, on your own subscriptions. A provider that is off cannot plan or run agents.', icon: <ServerCogIcon /> },
   { kind: ['memory'], title: 'Long-term memory', description: 'Agents get what memory recalls about the request, and each finished run is saved to it. One backend at a time.', icon: <BrainIcon /> },
   { kind: ['github', 'skills'], title: 'GitHub and skills', description: 'GitHub is needed for sessions that work on a repository. The skills repository is optional and shared by every agent.', icon: <FolderGit2Icon /> },
+  { kind: ['deploy'], title: 'Publishing', description: 'Put a website online in one step: a finished run\'s working copy, or any folder on this computer.', icon: <GlobeIcon /> },
 ];
 
 export function ConnectionsTab({ session, providers, onRefreshProviders }: { session?: SessionDetail; providers?: ProviderView[]; onRefreshProviders: () => Promise<void> }) {
@@ -78,7 +79,7 @@ export function ConnectionsTab({ session, providers, onRefreshProviders }: { ses
           </div>
           <div className={cn('grid gap-3', sec.kind[0] === 'memory' ? 'lg:grid-cols-3' : 'lg:grid-cols-2')}>
             {(data ?? []).filter((c) => sec.kind.includes(c.kind)).map((c) => (
-              <ConnectionCard key={`${c.id}:${scope}`} c={c} scope={scope} sessionId={sessionId} provider={providers?.find((p) => p.id === c.id)} providers={providers} onCheck={() => recheck(c.id)} />
+              <ConnectionCard key={`${c.id}:${scope}`} c={c} scope={scope} sessionId={sessionId} session={session} provider={providers?.find((p) => p.id === c.id)} providers={providers} onCheck={() => recheck(c.id)} />
             ))}
             {!data && [0, 1].map((i) => <div key={i} className="dash-skeleton h-44 rounded-[14px]" />)}
           </div>
@@ -90,8 +91,8 @@ export function ConnectionsTab({ session, providers, onRefreshProviders }: { ses
 
 /* ------------------------------------------------------------------ one connection */
 
-function ConnectionCard({ c, scope, sessionId, provider, providers, onCheck }: {
-  c: ConnectionView; scope: Scope; sessionId?: string; provider?: ProviderView; providers?: ProviderView[]; onCheck: () => Promise<void>;
+function ConnectionCard({ c, scope, sessionId, session, provider, providers, onCheck }: {
+  c: ConnectionView; scope: Scope; sessionId?: string; session?: SessionDetail; provider?: ProviderView; providers?: ProviderView[]; onCheck: () => Promise<void>;
 }) {
   const { run, busy } = useCommand();
   const inSession = scope === 'session' && c.session;
@@ -137,6 +138,7 @@ function ConnectionCard({ c, scope, sessionId, provider, providers, onCheck }: {
         <>
           <p className="px-4 text-[12px] text-subtle-foreground">{c.description}</p>
           <Health status={c.status} />
+          {c.id === 'cloudflare' && session && <DeployBox session={session} enabled={enabled} ready={c.status.ok} />}
         </>
       )}
 
@@ -160,7 +162,47 @@ function ConnectionCard({ c, scope, sessionId, provider, providers, onCheck }: {
   );
 }
 
-const ICON: Record<string, React.ReactNode> = { memory: <BrainIcon />, github: <GitPullRequestIcon />, skills: <SparklesIcon />, provider: <PlugIcon /> };
+const ICON: Record<string, React.ReactNode> = { memory: <BrainIcon />, github: <GitPullRequestIcon />, skills: <SparklesIcon />, provider: <PlugIcon />, deploy: <CloudUploadIcon /> };
+
+/** Deploy now: the session's latest working copy or a folder, and the session's recent deployments. */
+function DeployBox({ session, enabled, ready }: { session: SessionDetail; enabled: boolean; ready: boolean }) {
+  const { run, busy } = useCommand();
+  const [dir, setDir] = useState('');
+  const latest = session.runs.find((r) => r.workspace?.path);
+  const recent = session.deployments.slice(0, 4);
+  const disabled = !enabled || busy.DeploySite || session.status === 'archived';
+  const deploy = (payload: Record<string, unknown>) => run('DeploySite', { sessionId: session.id, ...payload }, { ok: 'Deploying to Cloudflare Pages…' });
+  return (
+    <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-2 border-t px-4 pt-3" aria-label="Deploy">
+      <p className="text-[11px] text-muted-foreground">
+        Deploy in <span className="text-foreground">{session.name}</span>
+        {!enabled ? ' — turn Cloudflare Pages on first.' : !ready ? ' — check the connection first (sign in with `npx wrangler login`).' : ''}
+      </p>
+      {latest && (
+        <Button type="button" size="sm" variant="secondary" className="h-7 justify-start gap-1.5 text-[12px]" disabled={disabled} onClick={() => void deploy({ runId: latest.id })}>
+          <CloudUploadIcon className="size-3.5" /><span className="truncate">Deploy the latest run's working copy ({latest.workspace!.repo.fullName})</span>
+        </Button>
+      )}
+      <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); if (dir.trim()) void deploy({ dir: dir.trim() }).then((ack) => { if (ack) setDir(''); }); }}>
+        <Input value={dir} onChange={(e) => setDir(e.target.value)} placeholder="~/sites/my-site" aria-label="Folder to deploy" spellCheck={false} className="h-7 min-w-0 flex-1 font-mono text-[11.5px] md:text-[11.5px] shadow-none" />
+        <Button type="submit" size="sm" className="h-7 gap-1.5 text-[12px]" disabled={disabled || !dir.trim()}><CloudUploadIcon className="size-3.5" />Deploy folder</Button>
+      </form>
+      {recent.length > 0 && (
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-1" aria-label="Deployments">
+          {recent.map((d) => (
+            <li key={d.id} className="flex items-center gap-2 text-[12px]" title={d.error ?? d.dir}>
+              {d.status === 'deploying' ? <LoaderIcon className="size-3 shrink-0 animate-spin text-muted-foreground" /> : d.status === 'live' ? <CheckIcon className="size-3 shrink-0 text-success" /> : <XIcon className="size-3 shrink-0 text-destructive" />}
+              {d.url
+                ? <a href={d.url} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-1 truncate text-foreground hover:underline">{d.url.replace(/^https:\/\//, '')}<ExternalLinkIcon className="size-3 shrink-0" /></a>
+                : <span className="min-w-0 truncate text-muted-foreground">{d.status === 'deploying' ? `Deploying ${d.project} (${d.branch})…` : d.error}</span>}
+              <span className="ml-auto shrink-0 text-[11px] text-subtle-foreground">{d.auto ? 'auto' : d.runId ? 'run' : 'folder'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 function Health({ status }: { status: ConnectionView['status'] }) {
   const base = 'inline-flex h-5 items-center gap-1 rounded-[5px] px-1.5 text-[11px] font-medium';

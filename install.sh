@@ -6,7 +6,8 @@
 # It never calls a package manager and never needs root. It checks for git,
 # uses your Node.js if it is new enough, and otherwise downloads the official
 # Node.js build into your home directory. Then it clones the repository with
-# its iffectui submodule and installs the npm packages.
+# its iffectui submodule, installs the npm packages, writes an
+# `iffectui-dashboard` launcher and starts the dashboard in the background.
 #
 # Settings (environment variables):
 #   IFFECTUI_DASHBOARD_DIR   where to clone       (default: ~/iffectui-dashboard)
@@ -14,6 +15,10 @@
 #   IFFECTUI_DASHBOARD_REF   branch or tag        (default: main)
 #   IFFECTUI_NODE_MAJOR      Node.js major to download when needed (default: 24)
 #   IFFECTUI_PREFIX          user-local prefix for Node.js and the launcher (default: ~/.local)
+#   IFFECTUI_HOST            address the UI listens on (default: 127.0.0.1; 0.0.0.0 for your network)
+#   IFFECTUI_PORT            UI port (default: 4173)
+#   IFFECTUI_API_PORT        API port (default: 4174)
+#   IFFECTUI_NO_START=1      install only, do not start
 
 # Everything runs inside main(), so a partly downloaded script does nothing.
 main() {
@@ -129,40 +134,95 @@ main() {
   fi
 
   # 3. Packages ------------------------------------------------------------
-  say "Installing npm packages"
-  (cd "$dir" && npm ci --no-fund --no-audit)
+  say "Installing npm packages (this takes a minute)"
+  mkdir -p "$dir/.data"
+  if ! (cd "$dir" && npm ci --no-fund --no-audit --loglevel=error) > "$dir/.data/install.log" 2>&1; then
+    tail -n 20 "$dir/.data/install.log" >&2
+    die "npm ci failed. The full log is in $dir/.data/install.log"
+  fi
 
   # 4. Launcher ------------------------------------------------------------
   mkdir -p "$prefix/bin"
   local launcher="$prefix/bin/iffectui-dashboard"
-  {
-    echo '#!/usr/bin/env bash'
-    echo '# Starts iffectui-dashboard (written by install.sh).'
-    if [ -x "$node_home/bin/node" ]; then echo "export PATH=\"$node_home/bin:\$PATH\""; fi
-    echo "cd \"$dir\" && exec npm run dashboard \"\$@\""
-  } > "$launcher"
+  local node_path=""
+  if [ -x "$node_home/bin/node" ]; then node_path="$node_home/bin"; fi
+  cat > "$launcher" <<LAUNCHER
+#!/usr/bin/env bash
+# iffectui-dashboard launcher (written by install.sh).
+#   iffectui-dashboard [start]   start in the background and print the URL
+#   iffectui-dashboard stop      stop it
+#   iffectui-dashboard status    is it running?
+#   iffectui-dashboard logs      follow the log
+#   iffectui-dashboard run       run in the foreground (Ctrl-C to stop)
+set -euo pipefail
+DIR="$dir"
+${node_path:+export PATH="$node_path:\$PATH"}
+HOST="\${IFFECTUI_HOST:-127.0.0.1}"
+PORT="\${IFFECTUI_PORT:-4173}"
+export PORT_API="\${IFFECTUI_API_PORT:-4174}"
+PIDFILE="\$DIR/.data/dashboard.pid"
+LOG="\$DIR/.data/dashboard.log"
+URL="http://\$HOST:\$PORT/"
+[ "\$HOST" = "0.0.0.0" ] && URL="http://\$(hostname):\$PORT/"
+mkdir -p "\$DIR/.data"
+
+running() { [ -f "\$PIDFILE" ] && kill -0 "\$(cat "\$PIDFILE")" 2>/dev/null; }
+up() { if command -v curl >/dev/null 2>&1; then curl -fs -o /dev/null "http://127.0.0.1:\$PORT/api/providers"; else wget -q -O /dev/null "http://127.0.0.1:\$PORT/api/providers"; fi; }
+
+case "\${1:-start}" in
+  start)
+    if running; then echo "iffectui-dashboard is already running at \$URL"; exit 0; fi
+    cd "\$DIR"
+    UI_HOST="\$HOST" UI_PORT="\$PORT" PORT="\$PORT_API" API_PORT="\$PORT_API" nohup node scripts/dashboard-dev.mjs > "\$LOG" 2>&1 < /dev/null &
+    echo \$! > "\$PIDFILE"
+    for _ in \$(seq 1 90); do
+      if up; then echo "iffectui-dashboard is running at \$URL"; exit 0; fi
+      if ! running; then echo "iffectui-dashboard did not start. Last lines of \$LOG:" >&2; tail -n 20 "\$LOG" >&2; rm -f "\$PIDFILE"; exit 1; fi
+      sleep 1
+    done
+    echo "iffectui-dashboard is still starting; see \$LOG" >&2 ;;
+  stop)
+    if running; then kill "\$(cat "\$PIDFILE")"; rm -f "\$PIDFILE"; echo "Stopped."; else rm -f "\$PIDFILE"; echo "Not running."; fi ;;
+  restart) "\$0" stop >/dev/null; exec "\$0" start ;;
+  status) if running && up; then echo "Running at \$URL"; elif running; then echo "Starting (see \$LOG)"; else echo "Not running."; exit 1; fi ;;
+  logs) exec tail -f "\$LOG" ;;
+  run) cd "\$DIR"; UI_HOST="\$HOST" UI_PORT="\$PORT" PORT="\$PORT_API" API_PORT="\$PORT_API" exec node scripts/dashboard-dev.mjs ;;
+  *) echo "Usage: iffectui-dashboard [start|stop|restart|status|logs|run]" >&2; exit 2 ;;
+esac
+LAUNCHER
   chmod +x "$launcher"
 
-  # 5. Done ----------------------------------------------------------------
+  # 5. Start ---------------------------------------------------------------
+  local started=""
+  if [ "${IFFECTUI_NO_START:-0}" != 1 ]; then
+    say "Starting the dashboard"
+    "$launcher" restart >/dev/null 2>&1 || true
+    if "$launcher" status >/dev/null 2>&1; then started=1; fi
+  fi
+
+  local cmd="iffectui-dashboard"
+  case ":$PATH:" in *":$prefix/bin:"*) ;; *) cmd="$launcher" ;; esac
+  local url="http://${IFFECTUI_HOST:-127.0.0.1}:${IFFECTUI_PORT:-4173}/"
+
   echo
-  say "iffectui-dashboard is installed in $dir"
-  echo
-  echo "Start it with:"
-  echo
-  echo "    $launcher"
-  echo
-  echo "or:"
-  echo
-  if [ -x "$node_home/bin/node" ]; then echo "    export PATH=\"$node_home/bin:\$PATH\""; fi
-  echo "    cd \"$dir\" && npm run dashboard"
-  echo
-  echo "Then open http://127.0.0.1:4173/"
-  case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo; echo "Tip: add $prefix/bin to your PATH to run 'iffectui-dashboard' from anywhere." ;; esac
-  echo
-  echo "Agents run on your own subscriptions. Sign in once with:"
-  echo "    claude auth login     # Claude Pro or Max (Claude Code CLI)"
-  echo "    npx codex login       # ChatGPT plan (Codex CLI)"
-  echo "Until then, a simulated mode and a Mock provider let you try everything."
+  if [ -n "$started" ]; then
+    printf '\033[1;32m✔ iffectui-dashboard is running at %s\033[0m\n' "$url"
+  elif [ "${IFFECTUI_NO_START:-0}" = 1 ]; then
+    printf '\033[1m✔ iffectui-dashboard is installed.\033[0m Start it with: %s\n' "$cmd"
+  else
+    printf '\033[33m! Installed, but the dashboard did not start.\033[0m See %s/.data/dashboard.log\n' "$dir"
+  fi
+  cat <<DONE
+
+  Stop:     $cmd stop
+  Start:    $cmd start
+  Status:   $cmd status
+  Logs:     $cmd logs
+
+  Agents use your own subscriptions; sign in once with
+  \`claude auth login\` (Claude) or \`npx codex login\` (ChatGPT).
+  Installed in $dir
+DONE
 }
 
 main "$@"

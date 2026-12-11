@@ -44,7 +44,7 @@ async function setup() {
 
 test('connections are switched on and off from settings, with checks on their config', async () => {
   const t = await setup();
-  assert.deepEqual(t.connections().map((c) => c.id), ['claude', 'codex', 'hindsight', 'postgres', 'obsidian', 'github', 'skills']);
+  assert.deepEqual(t.connections().map((c) => c.id), ['claude', 'codex', 'hindsight', 'postgres', 'obsidian', 'github', 'skills', 'cloudflare']);
   assert.equal(t.conn('claude').enabled, true);
   assert.equal(t.conn('obsidian').enabled, false);
 

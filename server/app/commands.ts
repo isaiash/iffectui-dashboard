@@ -5,6 +5,8 @@
  * managers (see orchestrator.ts) that react to the events.
  */
 import { randomUUID } from 'node:crypto';
+import { isAbsolute, join } from 'node:path';
+import { expandHome } from '../integrations/memory';
 import { z } from 'zod';
 import { CommandBus, DomainError, EventStore, type CommandHandler, type StoredEvent } from '../cqrs/core';
 import { evolve, emptySession, hasLiveWork, requireActive, requireAgent, requireProposal, requirePullRequest, requireRun, requireSession, validatePlan, type SessionState } from '../domain/session';
@@ -64,6 +66,7 @@ export const PUBLIC_COMMANDS = new Set([
   'SetConnectionEnabled', 'ConfigureConnection',
   'OverrideSessionConnection', 'ResetSessionConnection', 'SetSessionRepository', 'SetAutoPr',
   'SyncWorkspace', 'ApprovePullRequest', 'DiscardPullRequest', 'MergePullRequest',
+  'DeploySite',
 ]);
 
 export function registerCommands(bus: CommandBus, store: EventStore, providers: ProviderRegistry, settings = new SettingsRepository(store)) {
@@ -443,6 +446,39 @@ export function registerCommands(bus: CommandBus, store: EventStore, providers: 
       const same = (pr.status === p.state || (pr.status === 'merging' && p.state === 'open')) && pr.reviewDecision === p.reviewDecision && pr.checks === p.checks;
       return same ? [] : [ev('PullRequestStateChanged', { sessionId: s.id, prId: p.prId, state: p.state, reviewDecision: p.reviewDecision, checks: p.checks })];
     });
+    /* Cloudflare Pages: publish a run's working copy, or a folder on this computer. */
+
+    const decideDeploy = (s: SessionState, p: { runId?: string; dir?: string; branch?: string }, auto: boolean) => {
+      requireActive(s);
+      const cf = settings.effective(s).cloudflare;
+      if (!cf.enabled) throw new DomainError(`Cloudflare Pages is off${cf.source === 'session' ? ' for this session' : ''}. Turn it on in Connections.`, 'invalid_state');
+      const missing = missingFields('cloudflare', cf.config);
+      if (missing.length) throw new DomainError(`Fill in ${missing.join(', ')} for Cloudflare Pages in Connections.`, 'invalid_state');
+      let dir: string;
+      let branch = p.branch?.trim() || cf.config.productionBranch || 'main';
+      if (p.runId) {
+        const w = requireRun(s, p.runId).workspace;
+        if (!w?.path) throw new DomainError('This run has no working copy to publish. Deploy a folder instead.', 'invalid_state');
+        dir = cf.config.outputDir && cf.config.outputDir !== '.' ? join(w.path, cf.config.outputDir) : w.path;
+        if (auto && !p.branch) branch = `run-${p.runId.replace(/^r_/, '')}`;
+      } else {
+        const raw = p.dir?.trim();
+        if (!raw) throw new DomainError('Choose a run or a folder to publish.', 'invalid_payload');
+        if (!raw.startsWith('~') && !isAbsolute(raw)) throw new DomainError('The folder must be an absolute path, like ~/sites/my-site.', 'invalid_payload');
+        dir = expandHome(raw);
+      }
+      validateConfig('cloudflare', { productionBranch: branch }, { partial: true });
+      if ([...s.deployments.values()].some((d) => d.status === 'deploying' && d.dir === dir)) throw new DomainError('This folder is already being deployed.', 'busy');
+      return [ev('SiteDeployRequested', { sessionId: s.id, deployId: `d_${randomUUID().slice(0, 8)}`, ...(p.runId ? { runId: p.runId } : {}), dir, project: cf.config.project, branch, auto })];
+    };
+    const deployShape = { runId: id.optional(), dir: z.string().max(1000).optional(), branch: z.string().max(200).optional() };
+    onSession('DeploySite', deployShape, (s, p) => decideDeploy(s, p, false));
+    onSession('RequestAutoDeploy', { runId: id }, (s, p) => decideDeploy(s, p, true));
+    onSession('RecordSiteDeployed', { deployId: id, url: z.string().url() }, (s, p) =>
+      s.deployments.get(p.deployId)?.status === 'deploying' ? [ev('SiteDeployed', { sessionId: s.id, deployId: p.deployId, url: p.url })] : []);
+    onSession('RecordSiteDeployFailed', { deployId: id, error: z.string() }, (s, p) =>
+      s.deployments.get(p.deployId)?.status === 'deploying' ? [ev('SiteDeployFailed', { sessionId: s.id, deployId: p.deployId, error: p.error })] : []);
+
     onSession('RecordMemory', { ...ref, backend: connectionId, ref: z.string().optional(), error: z.string().optional() }, (s, p) => {
       requireRun(s, p.runId);
       return p.error

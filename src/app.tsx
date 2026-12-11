@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '@fontsource-variable/inter';
 import './dashboard.css';
-import { ActivityIcon, CheckIcon, ChevronsUpDownIcon, FolderGit2Icon, GitPullRequestIcon, MoonIcon, PlugIcon, PlusIcon, ScrollTextIcon, SunIcon, TerminalIcon, UsersIcon, LayersIcon } from 'lucide-react';
+import { ActivityIcon, CheckIcon, ChevronsUpDownIcon, FolderGit2Icon, GitPullRequestIcon, MoonIcon, PencilIcon, PlugIcon, PlusIcon, ScrollTextIcon, SunIcon, TerminalIcon, UsersIcon, LayersIcon } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@iffectui/components/ui/tabs';
 import { Popover, PopoverContent, PopoverTrigger } from '@iffectui/components/ui/popover';
 import { TooltipProvider } from '@iffectui/components/ui/tooltip';
 import { cn } from '@iffectui/lib/utils';
 import type { EventView, ProviderView, SessionDetail, SessionSummary } from '../server/projections/views';
 import { send, useConnected, useQuery } from './api';
-import { PhasePill, Toaster, useToast } from './common';
+import { PhasePill, Toaster, useCommand, useToast } from './common';
 import { CrewTab } from './tabs/crew';
 import { ExecutionTab } from './tabs/execution';
 import { SessionsTab } from './tabs/sessions';
@@ -168,12 +168,30 @@ function Loading() {
 
 function SessionSwitcher({ sessions, current, onSwitch, onCreate }: { sessions: SessionSummary[]; current?: SessionDetail; onSwitch: (id: string) => void; onCreate: () => void }) {
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState('');
+  const { run } = useCommand();
   const active = sessions.filter((s) => s.status === 'active' || s.id === current?.id);
+  const startRename = () => { if (!current) return; setName(current.name); setEditing(true); setOpen(false); };
+  const saveRename = () => {
+    setEditing(false);
+    const next = name.trim();
+    if (current && next && next !== current.name) void run('RenameSession', { sessionId: current.id, name: next }, { ok: 'Session renamed' });
+  };
+  if (editing && current) {
+    return (
+      <form className="flex items-center" onSubmit={(e) => { e.preventDefault(); saveRename(); }}>
+        <input autoFocus onFocus={(e) => e.currentTarget.select()} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} onBlur={saveRename} onKeyDown={(e) => { if (e.key === 'Escape') setEditing(false); }}
+          aria-label="Session name" className="h-8 w-[min(320px,50vw)] rounded-md border bg-card px-2 text-[13px] font-medium outline-none focus:ring-2 focus:ring-ring/40" />
+      </form>
+    );
+  }
   return (
+    <div className="flex min-w-0 items-center">
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button type="button" aria-label="Switch session" className="flex h-8 max-w-[320px] items-center gap-2 rounded-md px-2 text-[13px] font-medium hover:bg-accent data-[state=open]:bg-accent">
-          <span className="truncate">{current?.name ?? 'Loading…'}</span>
+          <span className="truncate" onDoubleClick={(e) => { e.preventDefault(); startRename(); }}>{current?.name ?? 'Loading…'}</span>
           <ChevronsUpDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
         </button>
       </PopoverTrigger>
@@ -192,8 +210,20 @@ function SessionSwitcher({ sessions, current, onSwitch, onCreate }: { sessions: 
           <button type="button" onClick={() => { onCreate(); setOpen(false); }} className="flex h-8 w-full items-center gap-2 rounded-[6px] px-2 text-[13px] text-subtle-foreground hover:bg-accent hover:text-foreground">
             <PlusIcon className="size-3.5" />New session
           </button>
+          {current && (
+            <button type="button" onClick={startRename} className="flex h-8 w-full items-center gap-2 rounded-[6px] px-2 text-[13px] text-subtle-foreground hover:bg-accent hover:text-foreground">
+              <PencilIcon className="size-3.5" />Rename this session
+            </button>
+          )}
         </div>
       </PopoverContent>
     </Popover>
+    {current && (
+      <button type="button" aria-label={`Rename ${current.name}`} title="Rename session" onClick={startRename}
+        className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
+        <PencilIcon className="size-3.5" />
+      </button>
+    )}
+    </div>
   );
 }

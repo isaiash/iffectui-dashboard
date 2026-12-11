@@ -7,13 +7,15 @@
  */
 import { DomainError, type StoredEvent } from '../cqrs/core';
 import type { ConnectionId, SessionOverride } from './connections';
-import type { AgentSpec, AgentStatus, CrewPlan, DomainEvent, ProposalStatus, ProviderId, PullRequestStatus, RunStatus, SessionRepo, SessionStatus, WorkspaceStatus } from './types';
+import type { AgentSpec, AgentStatus, CrewPlan, DeploymentStatus, DomainEvent, ProposalStatus, ProviderId, PullRequestStatus, RunStatus, SessionRepo, SessionStatus, WorkspaceStatus } from './types';
 
 type ProposalState = { id: string; status: ProposalStatus; prompt: string; plan?: CrewPlan };
 type RunAgentState = { spec: AgentSpec; status: AgentStatus; attempt: number; result?: string };
 export type WorkspaceState = { status: WorkspaceStatus; repo: SessionRepo; path?: string; branch?: string; syncing?: boolean };
 type RunState = { id: string; status: RunStatus; prompt: string; lead: string; agents: Map<string, RunAgentState>; workspace?: WorkspaceState; autoPr: boolean; result?: string; changes?: 'none' | 'proposed' };
 export type PullRequestState = { id: string; runId: string; status: PullRequestStatus; repo: SessionRepo; branch: string; title: string; body: string; number?: number; url?: string; reviewDecision?: string; checks?: string };
+
+export type DeploymentState = { id: string; status: DeploymentStatus; runId?: string; dir: string; project: string; branch: string; url?: string };
 
 export type SessionState = {
   exists: boolean;
@@ -29,11 +31,12 @@ export type SessionState = {
   repo?: SessionRepo;
   autoPr: boolean;
   prs: Map<string, PullRequestState>;
+  deployments: Map<string, DeploymentState>;
 };
 
 export const emptySession = (id: string): SessionState => ({
   exists: false, id, name: '', status: 'active', plannerProvider: 'mock', plannerModel: '', proposals: new Map(), runs: new Map(),
-  overrides: {}, autoPr: false, prs: new Map(),
+  overrides: {}, autoPr: false, prs: new Map(), deployments: new Map(),
 });
 
 export function evolve(s: SessionState, e: DomainEvent): SessionState {
@@ -122,6 +125,9 @@ export function evolve(s: SessionState, e: DomainEvent): SessionState {
       if (p) Object.assign(p, { reviewDecision: e.payload.reviewDecision, checks: e.payload.checks });
       return s;
     }
+    case 'SiteDeployRequested': { const p = e.payload; s.deployments.set(p.deployId, { id: p.deployId, status: 'deploying', runId: p.runId, dir: p.dir, project: p.project, branch: p.branch }); return s; }
+    case 'SiteDeployed': { const d = s.deployments.get(e.payload.deployId); if (d) Object.assign(d, { status: 'live', url: e.payload.url }); return s; }
+    case 'SiteDeployFailed': { const d = s.deployments.get(e.payload.deployId); if (d) d.status = 'failed'; return s; }
     default: return s;
   }
 }

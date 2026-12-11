@@ -1,6 +1,6 @@
 /**
  * Connections: the technologies the dashboard can use (model providers,
- * long-term memory, GitHub, a shared skills repository).
+ * long-term memory, GitHub, a shared skills repository, Cloudflare Pages).
  *
  * Every connection has a global default (enabled + config) kept in the
  * Settings aggregate, and each session may override or disable it. This file
@@ -12,8 +12,8 @@
 import { DomainError, type StoredEvent } from '../cqrs/core';
 import type { DomainEvent } from './types';
 
-export type ConnectionId = 'claude' | 'codex' | 'hindsight' | 'postgres' | 'obsidian' | 'github' | 'skills';
-export type ConnectionKind = 'provider' | 'memory' | 'github' | 'skills';
+export type ConnectionId = 'claude' | 'codex' | 'hindsight' | 'postgres' | 'obsidian' | 'github' | 'skills' | 'cloudflare';
+export type ConnectionKind = 'provider' | 'memory' | 'github' | 'skills' | 'deploy';
 export type ConnectionConfig = Record<string, string>;
 
 export type FieldSpec = {
@@ -42,6 +42,8 @@ export type ConnectionSpec = {
 const ENV = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const BRANCH = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,200}$/;
+/** Cloudflare Pages project names: lowercase letters, digits and dashes. */
+export const PAGES_PROJECT = /^[a-z0-9](?:[a-z0-9-]{0,56}[a-z0-9])?$/;
 
 export const CONNECTIONS: ConnectionSpec[] = [
   {
@@ -108,6 +110,19 @@ export const CONNECTIONS: ConnectionSpec[] = [
       { key: 'path', label: 'Folder in the repository', type: 'text', placeholder: 'skills (optional)' },
     ],
   },
+  {
+    id: 'cloudflare', kind: 'deploy', label: 'Cloudflare Pages', defaultEnabled: false,
+    description: 'Publishes a website to Cloudflare Pages with the `wrangler` CLI: a finished run\'s working copy, or any folder on this computer.',
+    defaults: { project: '', outputDir: '.', productionBranch: 'main', autoDeploy: 'on', accountId: '', apiTokenEnv: '' },
+    fields: [
+      { key: 'project', label: 'Pages project', type: 'text', placeholder: 'my-site', help: 'Created on the first deploy if it does not exist. Lowercase letters, digits and dashes.', required: true },
+      { key: 'outputDir', label: 'Folder to publish', type: 'text', placeholder: '.', help: 'Inside the run\'s working copy, for example dist or public. Use . for the whole copy.', required: true },
+      { key: 'productionBranch', label: 'Production branch', type: 'text', placeholder: 'main', help: 'Deploys to this branch go to the main URL; others get a preview URL.', required: true },
+      { key: 'autoDeploy', label: 'Deploy finished runs', type: 'select', options: [{ value: 'on', label: 'Automatically (preview URL per run)' }, { value: 'off', label: 'Only when I click Deploy' }], required: true },
+      { key: 'accountId', label: 'Account ID', type: 'text', placeholder: 'only if you have several accounts' },
+      { key: 'apiTokenEnv', label: 'API token variable', type: 'env', placeholder: 'CLOUDFLARE_API_TOKEN', help: 'Leave empty to use your `wrangler login` sign-in. Otherwise the name of the variable that holds a token; the token is never stored.' },
+    ],
+  },
 ];
 
 export const CONNECTION_IDS = CONNECTIONS.map((c) => c.id);
@@ -145,7 +160,9 @@ export function validateConfig(id: ConnectionId, config: ConnectionConfig, opts:
     if (v && field.type === 'number' && !/^\d{1,6}$/.test(v)) throw new DomainError(`${field.label} must be a number`, 'invalid_payload');
     if (v && field.type === 'repo' && !REPO.test(v)) throw new DomainError(`${field.label} must look like owner/name`, 'invalid_payload');
     if (v && field.type === 'select' && !field.options!.some((o) => o.value === v)) throw new DomainError(`${field.label} must be one of ${field.options!.map((o) => o.value).join(', ')}`, 'invalid_payload');
-    if (v && (k === 'branch' || k === 'defaultBase') && !BRANCH.test(v)) throw new DomainError(`${field.label} is not a valid branch name`, 'invalid_payload');
+    if (v && k === 'project' && id === 'cloudflare' && !PAGES_PROJECT.test(v)) throw new DomainError(`${field.label} may only use lowercase letters, digits and dashes`, 'invalid_payload');
+    if (v && k === 'outputDir' && (v.startsWith('/') || v.split(/[\\/]/).includes('..'))) throw new DomainError(`${field.label} must be a folder inside the working copy`, 'invalid_payload');
+    if (v && (k === 'branch' || k === 'defaultBase' || k === 'productionBranch') && !BRANCH.test(v)) throw new DomainError(`${field.label} is not a valid branch name`, 'invalid_payload');
     if (v && k === 'table' && !/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(v)) throw new DomainError(`${field.label} must be a plain table name`, 'invalid_payload');
     if (v && k === 'url' && !/^https?:\/\/[^\s]+$/.test(v)) throw new DomainError(`${field.label} must start with http:// or https://`, 'invalid_payload');
     out[k] = v;

@@ -163,3 +163,29 @@ test('a run on a missing branch needs your attention, and resuming prepares it a
   assert.equal(t.get(sessionId).activeRun!.workspace!.status, 'ready');
   await t.app.close();
 });
+
+test('with Cloudflare Pages on, a finished run with changes is published to a preview URL', async () => {
+  process.env.CLOUDFLARE_CLI_PATH = new URL('./fixtures/fake-wrangler.mjs', import.meta.url).pathname;
+  process.env.FAKE_WRANGLER_STATE = join(root, 'wrangler.json');
+  const t = await setup();
+  await t.send('ConfigureConnection', { connectionId: 'cloudflare', config: { project: 'app-site', outputDir: '.agents' } });
+  await t.send('SetConnectionEnabled', { connectionId: 'cloudflare', enabled: true });
+  const sessionId = (await t.send('CreateSession', { name: 'Site', plannerProvider: 'mock' })).events[0].streamId;
+  await t.send('SetSessionRepository', { sessionId, repo: 'octo/app' });
+
+  const run = await runCrew(t, sessionId, 'Build a landing page');
+  await until(() => t.get(sessionId)!.deployments[0]?.status === 'live');
+  const d = t.get(sessionId)!.deployments[0];
+  assert.equal(d.auto, true);
+  assert.equal(d.runId, run.id);
+  assert.equal(d.dir, join(run.workspace!.path!, '.agents'));
+  assert.equal(d.branch, `run-${run.id.replace(/^r_/, '')}`);
+  assert.equal(d.url, `https://${d.branch}.app-site.pages.dev`);
+
+  // Deploying again by hand goes to the production branch.
+  await t.send('DeploySite', { sessionId, runId: run.id });
+  await until(() => t.get(sessionId)!.deployments.length === 2 && t.get(sessionId)!.deployments[0].status === 'live');
+  assert.equal(t.get(sessionId)!.deployments[0].branch, 'main');
+  delete process.env.CLOUDFLARE_CLI_PATH;
+  await t.app.close();
+});
